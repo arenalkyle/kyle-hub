@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-export type ProfileId = "powershell" | "pwsh" | "gitbash" | "cmd" | "login" | "zsh" | "bash" | "wsl";
+export type ProfileId = "powershell" | "pwsh" | "gitbash" | "cmd" | "login" | "zsh" | "bash" | "wsl" | "custom";
 
 export interface ShellProfile {
   id: ProfileId;
@@ -64,6 +64,14 @@ function unixProfiles(deps: DetectDeps): ShellProfile[] {
   }
   if (out.length === 0) out.push({ id: "login", name: "sh", shell: "/bin/sh", args: ["-l"] });
   return out;
+}
+
+/** User-configured shell (settings "Custom shell path"); null when the path is empty. Args split on whitespace. */
+export function customProfile(shellPath: string, args: string): ShellProfile | null {
+  const shell = shellPath.trim();
+  if (!shell) return null;
+  const base = shell.split(/[\\/]/).pop() || shell;
+  return { id: "custom", name: `Custom (${base})`, shell, args: args.trim() ? args.trim().split(/\s+/) : [] };
 }
 
 /** A saved profile id no longer detected falls back to the default (first). */

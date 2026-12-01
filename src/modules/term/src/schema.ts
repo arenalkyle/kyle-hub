@@ -15,6 +15,10 @@ export interface TermSettings {
   pathMode: PathMode;
   nodePath: string;
   defaultProfile: string;
+  /** Absolute path to a user-chosen shell (e.g. /bin/bash); empty = none. Adds the "custom" profile. */
+  customShellPath: string;
+  /** Whitespace-separated args for the custom shell. */
+  customShellArgs: string;
   /** Empty = vault root. */
   claudeStartFolder: string;
   claudeCommand: string;
@@ -37,6 +41,8 @@ export const DEFAULT_SETTINGS: TermSettings = {
   pathMode: "relative",
   nodePath: "",
   defaultProfile: "powershell",
+  customShellPath: "",
+  customShellArgs: "-l",
   claudeStartFolder: "",
   claudeCommand: "claude",
   idleSeconds: 10,

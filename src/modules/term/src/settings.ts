@@ -53,6 +53,26 @@ export class TermSettingsSection implements SettingsSection {
       .setDesc(`Node: ${det.ok ? det.path : "not found"}
 PATH: ${process.env.PATH ?? ""}`)
       .descEl.style.whiteSpace = "pre-wrap";
+    const setCustom = async (patch: Partial<Pick<typeof s, "customShellPath" | "customShellArgs">>): Promise<void> => {
+      const hadPath = s.customShellPath.trim() !== "";
+      Object.assign(s, patch);
+      const hasPath = s.customShellPath.trim() !== "";
+      if (hasPath && !hadPath) s.defaultProfile = "custom";
+      this.plugin.refreshProfiles();
+      await this.plugin.saveSettings();
+    };
+    new Setting(el)
+      .setName("Custom shell path")
+      .setDesc("Absolute path to a shell to use instead of the detected ones (e.g. /bin/bash or /opt/homebrew/bin/bash). Adds a \"Custom\" profile and makes it the default. Leave empty to turn off.")
+      .addText((t) =>
+        t.setPlaceholder("/bin/bash").setValue(s.customShellPath).onChange((v) => setCustom({ customShellPath: v })),
+      );
+    new Setting(el)
+      .setName("Custom shell arguments")
+      .setDesc("Space-separated arguments for the custom shell. Keep -l so it reads your login profile (~/.bash_profile).")
+      .addText((t) =>
+        t.setPlaceholder("-l").setValue(s.customShellArgs).onChange((v) => setCustom({ customShellArgs: v })),
+      );
     new Setting(el)
       .setName("Default shell profile")
       .setDesc("Shell used by new sessions. Only installed shells are listed.")

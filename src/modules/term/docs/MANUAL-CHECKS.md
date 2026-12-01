@@ -24,7 +24,7 @@ Things that need a person using Obsidian. Agents ran the automated checks (`npm 
 6. In `claude`, Shift+Enter inserts a newline (not a send).
 7. Open 20+ sessions and scroll the sidebar. Drag the sidebar edge and collapse it; both are remembered after reopening.
 8. Drag rows to reorder.
-9. Row context menu: Rename, Colour tag (opens a second menu), Restart, Kill (asks to confirm), Copy working folder.
+9. Row context menu: Rename, Colour tag (opens a second menu), Restart, Kill (no confirm), Copy working folder.
 10. Commands: New terminal (Ctrl+Shift+T), Next/Previous session (Ctrl+Tab / Ctrl+Shift+Tab). If Ctrl+Tab clashes with Obsidian, rebind under Settings → Hotkeys.
 11. Settings → Default shell profile lists pwsh / Git Bash only when installed; Claude start folder and Claude command are honoured by `New Session`.
 

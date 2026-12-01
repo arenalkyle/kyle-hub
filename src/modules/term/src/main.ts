@@ -19,7 +19,7 @@ import { decideAlert, nextAttention, sessionKey, type AlertEvent } from "./alert
 import { SoundPlayer } from "./sound";
 import { TermView, VIEW_TYPE } from "./view";
 import { SessionManager, type Session } from "./session-manager";
-import { detectProfiles, pickProfileId, type ShellProfile } from "./shells";
+import { customProfile, detectProfiles, pickProfileId, type ShellProfile } from "./shells";
 import { XtermSession, type TermLook } from "./xterm-session";
 import {
   blurPx, buildXtermTheme, DEFAULT_FONT_FAMILY, resolveFontFamily, obsidianPalette, resolvePalette, shouldUseWebgl, toHex, type Palette,
@@ -57,6 +57,7 @@ export default class TermHost {
   /** The live `modules.term` object (shared with the hub's data.json). */
   settings: TermData;
   profiles: ShellProfile[] = [];
+  private detected: ShellProfile[] | null = null;
   nodeInfo = "";
   private pty: PtyManager | null = null;
   private sessions: SessionManager | null = null;
@@ -80,11 +81,18 @@ export default class TermHost {
     normalizeTerm(this.settings);
   }
 
-  /** Registers everything with the module context; `stop()` undoes what the context does not. */
-  async start(): Promise<SessionService> {
+  /** Rebuilds the shell profile list (custom shell first, then WSL, then detected). Called at start and when the custom shell changes. */
+  refreshProfiles(): void {
     // Vault on the WSL share: offer "WSL (<distro>)" first; folders on the share open in it (see chooseProfileId).
     const wsl = process.platform === "win32" ? wslProfile(this.vaultRoot()) : null;
-    this.profiles = wsl ? [wsl, ...detectProfiles()] : detectProfiles();
+    const custom = customProfile(this.settings.customShellPath, this.settings.customShellArgs);
+    this.detected ??= detectProfiles();
+    this.profiles = [...(custom ? [custom] : []), ...(wsl ? [wsl] : []), ...this.detected];
+  }
+
+  /** Registers everything with the module context; `stop()` undoes what the context does not. */
+  async start(): Promise<SessionService> {
+    this.refreshProfiles();
     this.savedSessions = adaptRestored(this.settings.sessions, this.vaultRoot());
     this.styleEl = document.head.createEl("style", { text: xtermCss });
     const server = new HookServer((m) => {

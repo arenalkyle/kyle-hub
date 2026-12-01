@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectProfiles, pickProfileId, type DetectDeps } from "../src/shells";
+import { customProfile, detectProfiles, pickProfileId, type DetectDeps } from "../src/shells";
 
 const deps = (o: Partial<DetectDeps> & { found?: string[]; files?: string[] }): DetectDeps => ({
   platform: "win32",
@@ -42,5 +42,17 @@ describe("detectProfiles on macOS", () => {
   });
   it("falls back to zsh and bash when SHELL is unset", () => {
     expect(detectProfiles(mac({}, ["/bin/zsh", "/bin/bash"])).map((x) => x.id)).toEqual(["zsh", "bash"]);
+  });
+});
+
+describe("customProfile", () => {
+  it("is null for an empty path", () => {
+    expect(customProfile("  ", "-l")).toBeNull();
+  });
+  it("uses the path and splits args", () => {
+    expect(customProfile(" /opt/homebrew/bin/bash ", " -l  -i ")).toEqual({ id: "custom", name: "Custom (bash)", shell: "/opt/homebrew/bin/bash", args: ["-l", "-i"] });
+  });
+  it("allows no args", () => {
+    expect(customProfile("/bin/bash", "")?.args).toEqual([]);
   });
 });

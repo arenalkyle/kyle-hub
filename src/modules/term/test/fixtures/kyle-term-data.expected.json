@@ -13,6 +13,8 @@
   "pathMode": "absolute",
   "nodePath": "C:\\Program Files\\nodejs\\node.exe",
   "defaultProfile": "gitbash",
+  "customShellPath": "",
+  "customShellArgs": "-l",
   "claudeStartFolder": "D:\\Code",
   "claudeCommand": "claude --model opus",
   "idleSeconds": 20,

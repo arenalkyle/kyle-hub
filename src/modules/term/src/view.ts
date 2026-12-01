@@ -1,4 +1,4 @@
-import { ItemView, Menu, Modal, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
+import { ItemView, Menu, Notice, setIcon, type WorkspaceLeaf } from "obsidian";
 import { COLORS } from "./colors";
 import type TermHost from "./main";
 import type { Session, SessionManager } from "./session-manager";
@@ -19,20 +19,6 @@ export const VIEW_TYPE = "kh-term-view";
 
 const QUEUE_TABS: readonly (readonly [QueueTabKey, string])[] = [["triage", "Triage"], ["todo", "Todo"]];
 type QueueTabKey = "triage" | "todo";
-
-class ConfirmModal extends Modal {
-  constructor(app: TermHost["app"], private message: string, private onYes: () => void) {
-    super(app);
-  }
-  override onOpen(): void {
-    this.contentEl.createEl("p", { text: this.message });
-    const row = this.contentEl.createDiv({ cls: "modal-button-container" });
-    row.createEl("button", { text: "Cancel" }).onclick = () => this.close();
-    const ok = row.createEl("button", { text: "Kill", cls: "mod-warning" });
-    ok.onclick = () => { this.close(); this.onYes(); };
-  }
-  override onClose(): void { this.contentEl.empty(); }
-}
 
 export class TermView extends ItemView {
   private mgr: SessionManager | null = null;
@@ -602,9 +588,7 @@ export class TermView extends ItemView {
     if (mgr.canResume(s)) menu.addItem((i) => i.setTitle("Resume").setIcon("play").onClick(() => mgr.resume(s.id)));
     menu.addItem((i) => i.setTitle("Restart").setIcon("refresh-cw").onClick(() => mgr.restart(s.id)));
     menu.addItem((i) =>
-      i.setTitle("Kill").setIcon("skull").setDisabled(s.status !== "running").onClick(() => {
-        new ConfirmModal(this.app, `Kill "${mgr.title(s)}"? The running process will be terminated.`, () => mgr.kill(s.id)).open();
-      }),
+      i.setTitle("Kill").setIcon("skull").setDisabled(s.status !== "running").onClick(() => mgr.kill(s.id)),
     );
     menu.addItem((i) =>
       i.setTitle("Copy working folder").setIcon("copy").onClick(() => {
