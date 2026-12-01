@@ -305,6 +305,10 @@ export default class TermHost {
     }
   }
 
+  refreshTodo(): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) (leaf.view as TermView).refreshTodo?.();
+  }
+
   setMuted(v: boolean): void {
     this.settings.sounds.muted = v;
     void this.saveSettings();

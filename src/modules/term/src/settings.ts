@@ -94,6 +94,16 @@ PATH: ${process.env.PATH ?? ""}`)
         }),
       );
     new Setting(el)
+      .setName("Todo note")
+      .setDesc("Vault note behind the checklist under the session list. Created on the first task.")
+      .addText((t) =>
+        t.setPlaceholder("Todo.md").setValue(s.todoFile).onChange(async (v) => {
+          s.todoFile = v.trim() || "Todo.md";
+          await this.plugin.saveSettings();
+          this.plugin.refreshTodo();
+        }),
+      );
+    new Setting(el)
       .setName("Claude command")
       .setDesc("Typed into the shell when starting a Claude session.")
       .addText((t) =>

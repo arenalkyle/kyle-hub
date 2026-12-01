@@ -23,7 +23,10 @@
   "sidebarWidth": 300,
   "sidebarCollapsed": true,
   "queueCollapsed": false,
-  "queueTab": "todo",  "sounds": {
+  "queueTab": "todo",
+  "todoFile": "Todo.md",
+  "todoRatio": 0.5,
+  "sounds": {
     "muted": true,
     "master": 40,
     "events": {

@@ -495,7 +495,7 @@
 
 .kh-term-sidebar { display: flex; flex-direction: column; flex: none; min-width: 0; border-right: 1px solid var(--background-modifier-border); background: var(--background-secondary); }
 .kh-term-sidebar.kh-term-collapsed { width: 32px; }
-.kh-term-sidebar.kh-term-collapsed .kh-term-btn-new, .kh-term-sidebar.kh-term-collapsed .kh-term-btn-plus, .kh-term-sidebar.kh-term-collapsed .kh-term-list { display: none; }
+.kh-term-sidebar.kh-term-collapsed .kh-term-btn-new, .kh-term-sidebar.kh-term-collapsed .kh-term-btn-plus, .kh-term-sidebar.kh-term-collapsed .kh-term-list, .kh-term-sidebar.kh-term-collapsed .kh-term-todo, .kh-term-sidebar.kh-term-collapsed .kh-term-todo-split { display: none; }
 .kh-term-resizer { flex: none; width: 4px; margin-left: -2px; cursor: col-resize; z-index: 1; }
 .kh-term-resizer:hover { background: var(--interactive-accent); }
 .kh-term-term-wrap { flex: 1; min-width: 0; height: 100%; position: relative; overflow: hidden; background: var(--kh-term-bg, var(--background-primary)); }
@@ -534,7 +534,28 @@
 .kh-term-sidebar.kh-term-collapsed .kh-term-btn-mute { display: none; }
 .kh-term-status { color: #ff3b30; font-weight: 600; }
 .kh-term-btn-collapse { padding: 4px 6px; background: transparent; box-shadow: none; }
-.kh-term-list { flex: 1; overflow-y: auto; }
+.kh-term-list { flex: 1; overflow-y: auto; min-height: 40px; }
+.kh-term-todo-split { flex: none; height: 5px; cursor: row-resize; border-top: 1px solid var(--background-modifier-border); }
+.kh-term-todo-split:hover { background: var(--interactive-accent); }
+.kh-term-todo { flex: 0 0 50%; min-height: 80px; display: flex; flex-direction: column; overflow: hidden; }
+.kh-term-todo-header { display: flex; align-items: center; gap: 4px; padding: 2px 6px 4px 8px; }
+.kh-term-todo-title { font-size: var(--font-ui-small); font-weight: 600; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.kh-term-todo-count { flex: 1; font-size: var(--font-ui-smaller); color: var(--text-faint); }
+.kh-term-todo-icon { padding: 2px 4px; background: transparent; box-shadow: none; color: var(--text-muted); }
+.kh-term-todo-icon:hover { color: var(--text-normal); }
+.kh-term-todo-list { flex: 1; overflow-y: auto; min-height: 0; }
+.kh-term-todo-empty { padding: 8px; color: var(--text-faint); font-size: var(--font-ui-small); }
+.kh-term-todo-item { display: flex; align-items: flex-start; gap: 6px; padding: 3px 6px; font-size: var(--font-ui-small); }
+.kh-term-todo-item:hover { background: var(--background-modifier-hover); }
+.kh-term-todo-check { flex: none; margin: 2px 0 0; }
+.kh-term-todo-text { flex: 1; min-width: 0; overflow-wrap: anywhere; user-select: text; cursor: text; }
+.kh-term-todo-text p { margin: 0; }
+.kh-term-todo-item.is-done .kh-term-todo-text { color: var(--text-faint); text-decoration: line-through; }
+.kh-term-todo-del { flex: none; padding: 0 2px; background: transparent; box-shadow: none; color: var(--text-faint); visibility: hidden; }
+.kh-term-todo-item:hover .kh-term-todo-del { visibility: visible; }
+.kh-term-todo-del:hover { color: var(--text-error); }
+.kh-term-todo-edit { width: 100%; font-size: var(--font-ui-small); padding: 0 4px; height: auto; }
+.kh-term-todo-input { margin: 4px 6px 6px; font-size: var(--font-ui-small); }
 
 .kh-term-row { display: flex; cursor: pointer; border-bottom: 1px solid var(--background-modifier-border); }
 .kh-term-row:hover { background: var(--background-modifier-hover); }

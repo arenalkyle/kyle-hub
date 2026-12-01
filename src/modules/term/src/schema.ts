@@ -32,6 +32,10 @@ export interface TermSettings {
   queueCollapsed: boolean;
   /** Selected right-sidebar tab. */
   queueTab: "triage" | "todo";
+  /** Vault note that backs the sidebar checklist. */
+  todoFile: string;
+  /** Share of the session sidebar height given to the checklist (0..1). */
+  todoRatio: number;
   sounds: SoundSettings;
   appearance: AppearanceSettings;
 }
@@ -52,6 +56,8 @@ export const DEFAULT_SETTINGS: TermSettings = {
   sidebarCollapsed: false,
   queueCollapsed: false,
   queueTab: "todo",
+  todoFile: "Todo.md",
+  todoRatio: 0.5,
   sounds: DEFAULT_SOUNDS,
   appearance: DEFAULT_APPEARANCE,
 };

@@ -1,6 +1,6 @@
 # STATUS
 
-_Last updated: 2026-11-26_
+_Last updated: 2026-11-30_
 
 Plan: [docs/PLAN.md](docs/PLAN.md) · Phases: [docs/PHASES.md](docs/PHASES.md) · ADRs: [docs/adr/](docs/adr/) · Glossary: [GLOSSARY.md](GLOSSARY.md) · Manual checks: [docs/MANUAL-CHECKS.md](docs/MANUAL-CHECKS.md)
 
@@ -9,6 +9,7 @@ Linear parents: [LOCK-42](https://linear.app/divinity/issue/LOCK-42) (Phases 1�
 - **Done**
   - Phases 1–9 (LOCK-43…60) built and pushed; all 18 tickets are Done in Linear.
   - Queue sidebar: Triage/Todo tabs, parent progress, launch button, Shift for account picker.
+  - Session sidebar checklist (bottom half, drag splitter): backed by a vault note (setting "Todo note", default `Todo.md`); add, check, double-click to edit, delete, links render, right-click "Copy link" adds a block id.
   - Tiled terminals (up to 4 columns x 2 stacked): drag to split, expand, state outlines. Splitting doesn't duplicate Claude's screen (bundled ConPTY, [term ADR-0003](src/modules/term/docs/ADR/0003-bundled-conpty.md)), the wheel scrolls Claude (proportional to the delta: one report per 20 px, at least 32 px per event, tuned in Linux Obsidian), bright white is readable. Each new session gets a unique colour tag, shown on its sidebar stripe and pane header.
   - Terminals: clicks reach Claude (expand tool calls; Shift-drag, Option-drag on macOS, selects), URLs are clickable, sounds play only for Claude sessions you can't see, macOS supported (login shell/zsh/bash, [ADR-0013](docs/adr/0013-macos-terminals.md)), translucent macOS backgrounds no longer hide text. Right-click pastes once (Linux sent two `contextmenu` events; ignored within 400 ms; unverified on Linux). Files drop into terminals as paths; pasted screenshots are saved to a temp file and pasted as a path; copying drops box borders, shared indent and trailing spaces.
   - kyle-hook lives in the vault's `.claude/settings.local.json`: 9 events, installed from Linux Obsidian in the portable `${CLAUDE_PROJECT_DIR}` form (backup kept). Global `~/.claude/settings.json` has none, on both Windows and Linux.

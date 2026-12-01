@@ -3,6 +3,7 @@ import { COLORS } from "./colors";
 import type TermHost from "./main";
 import type { Session, SessionManager } from "./session-manager";
 import { formatAge } from "./title";
+import { TodoPanel } from "./todo-panel";
 import { osPathOf, quotePaths, saveImage } from "./paste-file";
 import { runningCount, SUBAGENT_FADE_MS, type AgentState } from "./agent-state";
 import { applyDrop, ids as layoutIds, nextExpand, remove as removeFromLayout, resolveZone, type ExpandLevel, type Layout, type Zone } from "./tile-layout";
@@ -27,6 +28,7 @@ export class TermView extends ItemView {
   private ro: ResizeObserver | null = null;
   private sidebar!: HTMLElement;
   private list!: HTMLElement;
+  private todo: TodoPanel | null = null;
   private area!: HTMLElement;
   private queuePanel!: HTMLElement;
   private queueBody!: HTMLElement;
@@ -129,6 +131,7 @@ export class TermView extends ItemView {
       this.applySidebar();
     };
     this.list = this.sidebar.createDiv({ cls: "kh-term-list" });
+    this.buildTodo(this.sidebar);
 
     resizer.addEventListener("pointerdown", (e) => {
       if (settings.sidebarCollapsed) return;
@@ -157,6 +160,34 @@ export class TermView extends ItemView {
     if (mgr.list().length === 0) await this.plugin.newShell();
     else this.refresh();
   }
+
+  /** Checklist under the session list; a horizontal splitter sets its share of the height. */
+  private buildTodo(sidebar: HTMLElement): void {
+    const settings = this.plugin.settings;
+    const split = sidebar.createDiv({ cls: "kh-term-todo-split" });
+    const el = sidebar.createDiv();
+    this.todo = this.addChild(new TodoPanel(el, this.app, () => settings.todoFile));
+    const apply = () => { el.style.flexBasis = `${Math.round(settings.todoRatio * 100)}%`; };
+    apply();
+    split.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      const rect = sidebar.getBoundingClientRect();
+      const move = (ev: PointerEvent) => {
+        settings.todoRatio = Math.max(0.15, Math.min(0.9, (rect.bottom - ev.clientY) / rect.height));
+        apply();
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+        void this.plugin.saveSettings();
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
+  }
+
+  /** Re-reads the checklist note (after the note path setting changes). */
+  refreshTodo(): void { void this.todo?.render(); }
 
   /** Right-hand sidebar, same width as the session sidebar and collapsible. Tabs: Triage / Todo (tickets). */
   private buildQueuePanel(root: HTMLElement): void {
@@ -239,6 +270,7 @@ export class TermView extends ItemView {
     this.unsubCounts = null;
     this.unmountQueue?.();
     this.unmountQueue = null;
+    if (this.todo) { this.removeChild(this.todo); this.todo = null; }
     // Sessions belong to the plugin: just detach, never kill.
     this.unsub?.();
     this.unsub = null;
