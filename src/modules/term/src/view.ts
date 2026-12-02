@@ -156,6 +156,9 @@ export class TermView extends ItemView {
     this.ro = new ResizeObserver(() => this.fitTiles());
     this.ro.observe(this.area);
     this.registerInterval(window.setInterval(() => this.renderList(), 15000));
+    // Coming back to Obsidian (or to this tab) lands in the session you were last typing in.
+    this.registerDomEvent(this.containerEl.win, "focus", () => this.refocusSoon());
+    this.registerEvent(this.app.workspace.on("active-leaf-change", (leaf) => { if (leaf === this.leaf) this.refocusSoon(); }));
 
     if (mgr.list().length === 0) await this.plugin.newShell();
     else this.refresh();
@@ -289,6 +292,19 @@ export class TermView extends ItemView {
     this.mgr = null;
   }
 
+  /** Focus the active session's terminal unless this tab is not the active one or another control in it has focus. */
+  private refocusSoon(): void {
+    window.setTimeout(() => {
+      if (this.app.workspace.getActiveViewOfType(TermView) !== this) return;
+      const el = this.containerEl.doc.activeElement;
+      const typing = el instanceof HTMLElement && el !== this.containerEl.doc.body && this.contentEl.contains(el)
+        && !el.closest(".kh-term-tile-body") && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+      if (typing) return;
+      const a = this.mgr?.active;
+      if (a) this.mgr?.term(a.id)?.focus();
+    }, 50);
+  }
+
   private applySidebar(): void {
     const s = this.plugin.settings;
     this.sidebar.toggleClass("kh-term-collapsed", s.sidebarCollapsed);
@@ -302,9 +318,9 @@ export class TermView extends ItemView {
 
   private refresh(): void {
     if (!this.mgr) return;
-    if (this.renamingId === null) this.renderList();
     const mgr = this.mgr;
     this.reconcile();
+    if (this.renamingId === null) this.renderList();
     const sig = `${JSON.stringify(this.layout)}|${this.expanded?.id ?? ""}:${this.expanded?.level ?? 0}`;
     if (sig !== this.tileSig) {
       this.tileSig = sig;
@@ -360,6 +376,7 @@ export class TermView extends ItemView {
         if (multi) {
           titleEl = tile.createDiv({ cls: "kh-term-tile-title" });
           titleEl.draggable = true;
+          titleEl.createSpan({ cls: "kh-term-pos", text: String(this.tilePos(id)) });
           titleText = titleEl.createSpan({ cls: "kh-term-tile-name" });
           expandBtn = titleEl.createEl("button", { cls: "kh-term-tile-btn" });
           expandBtn.onclick = (e) => { e.stopPropagation(); this.toggleExpand(id); };
@@ -406,6 +423,12 @@ export class TermView extends ItemView {
         t.expandBtn.setAttribute("aria-label", open ? "Restore" : "Expand (double-click header)");
       }
     }
+  }
+
+  /** 1-based position of a session in the tile grid (columns left to right, top to bottom), or 0 when it is not tiled or alone. */
+  private tilePos(id: string): number {
+    const all = layoutIds(this.layout);
+    return all.length > 1 ? all.indexOf(id) + 1 : 0;
   }
 
   /** True when this session's tile is on screen (not in a background tab, not hidden behind an expanded tile). */
@@ -504,6 +527,8 @@ export class TermView extends ItemView {
       const state = s.status === "running" ? s.agent.state : "exited";
       const stateLabel = s.status === "stopped" ? "Stopped" : STATE_LABEL[state];
       top.createDiv({ cls: `kh-term-light kh-term-light-${state}`, attr: { "aria-label": stateLabel, title: stateLabel } });
+      const pos = this.tilePos(s.id);
+      if (pos > 0) top.createSpan({ cls: "kh-term-pos", text: String(pos), attr: { "aria-label": `On screen: tile ${pos}` } });
       const title = top.createDiv({ cls: "kh-term-title", text: mgr.title(s) });
       if (s.manualTitle) setIcon(top.createDiv({ cls: "kh-term-pin", attr: { "aria-label": "Named manually" } }), "pin");
       const subs = s.agent.subAgents.filter((a) => a.status === "running" || now - (a.endedAt ?? now) < SUBAGENT_FADE_MS);

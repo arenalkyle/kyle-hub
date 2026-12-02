@@ -17,5 +17,6 @@ export function offerNotice(message: string): Promise<boolean> {
     row.createEl("button", { text: "Remove", cls: "mod-warning" }).onclick = () => done(true);
     row.createEl("button", { text: "Keep" }).onclick = () => done(false);
     notice = new Notice(frag, 0);
+    notice.noticeEl.addClass("kh-notice-lg");
   });
 }

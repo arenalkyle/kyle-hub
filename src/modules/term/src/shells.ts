@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-export type ProfileId = "powershell" | "pwsh" | "gitbash" | "cmd" | "login" | "zsh" | "bash" | "wsl" | "custom";
+export type ProfileId = "powershell" | "pwsh" | "gitbash" | "cmd" | "login" | "zsh" | "bash" | "brewbash" | "wsl" | "custom";
 
 export interface ShellProfile {
   id: ProfileId;
@@ -41,7 +41,7 @@ export function detectProfiles(deps: DetectDeps = realDeps): ShellProfile[] {
 function windowsProfiles(deps: DetectDeps): ShellProfile[] {
   const out: ShellProfile[] = [{ id: "powershell", name: "PowerShell 5.1", shell: "powershell.exe", args: ["-NoLogo"] }];
   if (deps.where("pwsh")) out.push({ id: "pwsh", name: "PowerShell 7", shell: "pwsh.exe", args: ["-NoLogo"] });
-  const candidates = [path.win32.join(deps.env.ProgramFiles ?? "C:\Program Files", "Git", "bin", "bash.exe")];
+  const candidates = [path.win32.join(deps.env.ProgramFiles ?? "C:\\Program Files", "Git", "bin", "bash.exe")];
   const git = deps.where("git");
   if (git) candidates.push(path.win32.join(path.win32.dirname(path.win32.dirname(git)), "bin", "bash.exe"));
   const bash = candidates.find((c) => deps.exists(c));
@@ -62,6 +62,9 @@ function unixProfiles(deps: DetectDeps): ShellProfile[] {
     const p = [`/bin/${id}`, `/usr/bin/${id}`].find((c) => deps.exists(c)) ?? deps.where(id);
     if (p && p !== login) out.push({ id, name: id, shell: p, args: ["-l"] });
   }
+  // Homebrew bash (5.x; macOS ships 3.2): Apple Silicon prefix first, then Intel.
+  const brew = ["/opt/homebrew/bin/bash", "/usr/local/bin/bash"].find((c) => deps.exists(c));
+  if (brew && brew !== login) out.push({ id: "brewbash", name: "bash (Homebrew)", shell: brew, args: ["-l"] });
   if (out.length === 0) out.push({ id: "login", name: "sh", shell: "/bin/sh", args: ["-l"] });
   return out;
 }

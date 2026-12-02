@@ -40,6 +40,14 @@ describe("detectProfiles on macOS", () => {
     ]);
     expect(pickProfileId("powershell", p)).toBe("login");
   });
+  it("adds Homebrew bash when installed, preferring /opt/homebrew", () => {
+    const p = detectProfiles(mac({ SHELL: "/bin/zsh" }, ["/bin/zsh", "/opt/homebrew/bin/bash", "/usr/local/bin/bash"]));
+    expect(p.map((x) => [x.id, x.shell])).toEqual([["login", "/bin/zsh"], ["brewbash", "/opt/homebrew/bin/bash"]]);
+  });
+  it("skips Homebrew bash when it is already the login shell", () => {
+    const p = detectProfiles(mac({ SHELL: "/usr/local/bin/bash" }, ["/usr/local/bin/bash"]));
+    expect(p.map((x) => x.id)).toEqual(["login"]);
+  });
   it("falls back to zsh and bash when SHELL is unset", () => {
     expect(detectProfiles(mac({}, ["/bin/zsh", "/bin/bash"])).map((x) => x.id)).toEqual(["zsh", "bash"]);
   });
