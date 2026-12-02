@@ -25,8 +25,9 @@ import { ticketsModule, ticketsSettings } from "./modules/tickets";
 import { brainModule, brainSettings } from "./modules/brain";
 import { commandCenterModule, commandCenterSettings } from "./modules/command-center";
 import { usageModule, usageSettings } from "./modules/usage";
+import { briefModule, briefSettings } from "./modules/brief";
 
-const MODULES: HubModule[] = [ticketsModule, termModule, brainModule, commandCenterModule, usageModule];
+const MODULES: HubModule[] = [ticketsModule, termModule, brainModule, commandCenterModule, usageModule, briefModule];
 const MODULE_LABELS: Record<ModuleId, string> = {
   core: "Core (always on)",
   tickets: "Tickets",
@@ -34,6 +35,7 @@ const MODULE_LABELS: Record<ModuleId, string> = {
   brain: "Brain",
   commandCenter: "Command Center",
   usage: "Usage tracker",
+  brief: "Morning brief",
 };
 
 export default class KyleHubPlugin extends Plugin {
@@ -51,6 +53,7 @@ export default class KyleHubPlugin extends Plugin {
     parts.settings.register(brainSettings);
     parts.settings.register(usageSettings);
     parts.settings.register(commandCenterSettings);
+    parts.settings.register(briefSettings);
     parts.settings.load(await this.loadData());
     this.hub = { app: this.app, ...parts, save: () => this.saveData(parts.settings.all) };
     const vaultRoot = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.();

@@ -832,3 +832,10 @@
 .kh-command-center-gap-C { color: var(--text-warning); }
 .kh-command-center-gap-name { margin-right: 6px; }
 .kh-command-center-gap-reason { color: var(--text-muted); font-size: var(--font-smallest); overflow-wrap: anywhere; }
+
+/* Morning brief popup */
+.kh-brief-modal { width: min(820px, 92vw); max-height: 86vh; display: flex; flex-direction: column; }
+.kh-brief-modal .modal-close-button { display: none; }
+.kh-brief-modal .modal-content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.kh-brief-body { overflow-y: auto; flex: 1; min-height: 0; padding-right: var(--size-4-2); user-select: text; }
+.kh-brief-footer { display: flex; justify-content: flex-end; padding-top: var(--size-4-3); border-top: 1px solid var(--background-modifier-border); margin-top: var(--size-4-2); }

@@ -359,3 +359,13 @@ Setup: Linux Obsidian installed in WSL2 and launched through WSLg (`DISPLAY=:0`)
 - [ ] Run "Install hooks" from Linux Obsidian: entries become `node "${CLAUDE_PROJECT_DIR}/.obsidian/plugins/kyle-hub/hooks/kyle-hook.js" <Event>` (replacing the old `/home/...` absolute ones); doctor reports kyle-hook ok.
 - [ ] A Claude session shows working/needs-input/finished lights (hooks reach 127.0.0.1; no firewall rule needed).
 - [ ] Sessions restored from the old Windows `data.json` (cwd `C:\...`) start in the vault root with the login shell.
+
+## Morning brief
+
+- [ ] On a weekday after 08:00 Central, opening Obsidian shows the brief popup over the workspace.
+- [ ] Escape and clicking outside do not close it; only "Done reading" does.
+- [ ] Restarting Obsidian before pressing "Done reading" brings it back; after pressing it, it does not return that day.
+- [ ] Monday's brief says "Covers Friday … to Sunday …"; Tuesday's covers Monday only.
+- [ ] Sessions list their folder, ticket, time span, cost, commits and changed files; ticket activity matches the tickets' feeds.
+- [ ] `.kyle-hub/briefs/<date>.md` exists and does not show in the file explorer; "Rebuild morning brief" refreshes it.
+- [ ] No popup on Saturday or Sunday.
