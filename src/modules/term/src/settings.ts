@@ -304,6 +304,13 @@ PATH: ${process.env.PATH ?? ""}`)
     new Setting(el).setName("Desktop notifications").setDesc("System notifications from Claude sessions while Obsidian is in the background. Clicking one opens the session. macOS asks once to allow Obsidian.").setHeading();
     new Setting(el).setName("Needs input").addToggle((t) => t.setValue(n["needs-input"]).onChange((v) => { n["needs-input"] = v; void this.plugin.saveSettings(); }));
     new Setting(el).setName("Finished").addToggle((t) => t.setValue(n.finished).onChange((v) => { n.finished = v; void this.plugin.saveSettings(); }));
+    new Setting(el)
+      .setName("Remind after (minutes)")
+      .setDesc("Notify again when a Claude session has sat at needs input or finished this long without you looking at it. Shown even while Obsidian is focused. 0 turns it off.")
+      .addText((t) => t.setPlaceholder("50").setValue(String(n.waitMinutes)).onChange((v) => {
+        const x = Number(v);
+        if (Number.isFinite(x) && x >= 0) { n.waitMinutes = Math.round(x); void this.plugin.saveSettings(); }
+      }));
   }
 
   private displaySounds(el: HTMLElement): void {

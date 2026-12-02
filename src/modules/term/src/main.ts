@@ -16,7 +16,7 @@ import { resolveNode } from "./node-path";
 import { TermSettingsSection } from "./settings";
 import { normalizeTerm, type TermData } from "./schema";
 import { decideAlert, nextAttention, sessionKey, type AlertEvent } from "./alert";
-import { decideNotify, notifyText, raiseWindow, showDesktopNotification } from "./desktop-notify";
+import { decideNotify, dueWaitReminders, notifyText, raiseWindow, showDesktopNotification, waitText, type WaitTrack } from "./desktop-notify";
 import { SoundPlayer } from "./sound";
 import { TermView, VIEW_TYPE } from "./view";
 import { SessionManager, type Session } from "./session-manager";
@@ -196,6 +196,7 @@ export default class TermHost {
     this.ctx.registerInterval(window.setInterval(() => this.saveScrollback(), SCROLLBACK_SAVE_MS));
     this.initRuns();
     this.ctx.registerInterval(window.setInterval(() => this.watcher?.tick(), 5000));
+    this.ctx.registerInterval(window.setInterval(() => this.checkWaits(), 60_000));
     return createSessionService(this, (cb) => {
       this.stateListeners.add(cb);
       return () => this.stateListeners.delete(cb);
@@ -355,14 +356,35 @@ export default class TermHost {
     this.lastNotified[sessionKey(event, s.id)] = now;
     const m = this.sessions;
     const t = notifyText(event, m ? m.title(s) : "Claude", s.agent.activity);
-    showDesktopNotification(t.title, t.body, () => {
-      raiseWindow(window);
-      void this.activateView().then(() => {
-        if (!this.sessions?.get(s.id)) return;
-        this.sessions.setActive(s.id);
-        this.sessions.term(s.id)?.focus();
-      });
+    showDesktopNotification(t.title, t.body, () => this.openSession(s.id));
+  }
+
+  private openSession(id: string): void {
+    raiseWindow(window);
+    void this.activateView().then(() => {
+      if (!this.sessions?.get(id)) return;
+      this.sessions.setActive(id);
+      this.sessions.term(id)?.focus();
     });
+  }
+
+  private readonly waits = new Map<string, WaitTrack>();
+
+  /** Once a minute: remind about Claude sessions left waiting on you (settings "Remind after"). */
+  private checkWaits(): void {
+    const m = this.sessions;
+    if (!m) return;
+    const list = m.list().filter((s) => s.status === "running");
+    const mins = this.settings.notify.waitMinutes;
+    const due = dueWaitReminders(this.waits, list.map((s) => ({
+      id: s.id, state: s.agent.state, fromClaude: s.agent.hasHookEvents, viewing: this.isViewing(s),
+    })), Date.now(), mins * 60_000);
+    for (const id of due) {
+      const s = m.get(id);
+      if (!s) continue;
+      const t = waitText(s.agent.state, m.title(s), mins);
+      showDesktopNotification(t.title, t.body, () => this.openSession(id));
+    }
   }
 
   /** Alt+1..9: focus the session in that tile of the active (or first) terminal view. */

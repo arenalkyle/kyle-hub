@@ -48,7 +48,8 @@
   },
   "notify": {
     "needs-input": true,
-    "finished": false
+    "finished": false,
+    "waitMinutes": 50
   },
   "appearance": {
     "theme": "obsidian",
