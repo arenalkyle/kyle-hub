@@ -425,6 +425,15 @@ export class TermView extends ItemView {
     }
   }
 
+  /** Focus the session in tile `n` (1-based, the number on its header). */
+  focusTile(n: number): void {
+    const id = layoutIds(this.layout)[n - 1];
+    const mgr = this.mgr;
+    if (!id || !mgr) return;
+    mgr.setActive(id);
+    window.setTimeout(() => mgr.term(id)?.focus(), 0);
+  }
+
   /** 1-based position of a session in the tile grid (columns left to right, top to bottom), or 0 when it is not tiled or alone. */
   private tilePos(id: string): number {
     const all = layoutIds(this.layout);

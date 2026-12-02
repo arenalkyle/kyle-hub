@@ -94,7 +94,8 @@ export class XtermSession implements TermLike {
       const k = e.key.toLowerCase();
       // Let Obsidian hotkeys (Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+Shift+T) bubble.
       // Alt+A: jump to next session needing attention.
-      if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && k === "a") return false;
+      // Alt+1..9: focus tile N (by key code: macOS Option+digit types a symbol).
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && (k === "a" || /^Digit[1-9]$/.test(e.code))) return false;
       if (e.ctrlKey && !e.altKey && (k === "tab" || (e.shiftKey && k === "t"))) return false;
       const action = decideKey(e, term.hasSelection());
       if (action === "zoom-in" || action === "zoom-out" || action === "zoom-reset") {

@@ -46,6 +46,10 @@
       }
     }
   },
+  "notify": {
+    "needs-input": true,
+    "finished": false
+  },
   "appearance": {
     "theme": "obsidian",
     "custom": {

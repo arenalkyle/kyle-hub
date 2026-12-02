@@ -503,6 +503,9 @@
 .kh-term-bg-dim { position: absolute; inset: 0; background: rgba(0, 0, 0, var(--kh-term-img-dim, 0)); pointer-events: none; }
 .kh-term-term-area { position: relative; height: 100%; width: 100%; overflow: hidden; }
 .kh-term-term .xterm-viewport { background-color: transparent !important; }
+/* Keep the vertical scrollbar showing whenever there is scrollback (xterm fades it out when idle). Full-screen apps
+   such as Claude have no scrollback, so it only appears in shells and inline apps. */
+.kh-term-term .xterm-scrollable-element > .scrollbar.vertical.invisible.fade { opacity: 1; pointer-events: auto; transition: none; }
 
 /* Tiled layouts: up to 4 columns of 1-2 stacked sessions. Outline blue = needs you, green = finished. */
 .kh-term-grid { display: flex; gap: 6px; padding: 6px; box-sizing: border-box; }

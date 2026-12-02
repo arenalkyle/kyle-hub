@@ -18,7 +18,8 @@ describe("appearance", () => {
     expect(t.foreground).toBe("#f8f8f2");
     expect(t.red).toBe("#ff5555");
     expect(t.brightWhite).toBe("#ffffff");
-    expect(Object.keys(t).length).toBe(5 + 16);
+    expect(t.scrollbarSliderBackground).toBe("rgba(248, 248, 242, 0.3)");
+    expect(Object.keys(t).length).toBe(8 + 16);
   });
   it("builds from custom and follow-obsidian palettes", () => {
     const custom = { ...DEFAULT_APPEARANCE, theme: "custom" };

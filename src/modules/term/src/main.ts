@@ -16,6 +16,7 @@ import { resolveNode } from "./node-path";
 import { TermSettingsSection } from "./settings";
 import { normalizeTerm, type TermData } from "./schema";
 import { decideAlert, nextAttention, sessionKey, type AlertEvent } from "./alert";
+import { decideNotify, notifyText, raiseWindow, showDesktopNotification } from "./desktop-notify";
 import { SoundPlayer } from "./sound";
 import { TermView, VIEW_TYPE } from "./view";
 import { SessionManager, type Session } from "./session-manager";
@@ -143,6 +144,14 @@ export default class TermHost {
       hotkeys: [{ modifiers: ["Alt"], key: "a" }],
       callback: () => void this.jumpToAttention(),
     });
+    for (let n = 1; n <= 9; n++) {
+      this.ctx.addCommand({
+        id: `term-focus-tile-${n}`,
+        name: `Focus tile ${n}`,
+        hotkeys: [{ modifiers: ["Alt"], key: String(n) }],
+        callback: () => this.focusTile(n),
+      });
+    }
     this.ctx.addCommand({ id: "term-toggle-mute", name: "Toggle mute", callback: () => this.setMuted(!this.settings.sounds.muted) });
     this.ctx.addCommand({
       id: "term-send-selection",
@@ -325,8 +334,11 @@ export default class TermHost {
     return this.app.workspace.getLeavesOfType(VIEW_TYPE).some((l) => l.view instanceof TermView && l.view.shows(s.id));
   }
 
+  private lastNotified: Record<string, number> = {};
+
   private alert(event: AlertEvent, s: Session): void {
     const now = Date.now();
+    this.desktopNotify(event, s, now);
     const d = decideAlert({
       event, sessionId: s.id, now, sounds: this.settings.sounds,
       viewing: this.isViewing(s), fromClaude: s.agent.hasHookEvents, lastPlayed: this.lastPlayed,
@@ -335,6 +347,29 @@ export default class TermHost {
     this.lastPlayed.bySession[sessionKey(event, s.id)] = now;
     this.lastPlayed.byEvent[event] = now;
     this.player?.play(d.sound, d.volume);
+  }
+
+  /** OS notification while you're in another app; clicking it brings Obsidian forward on that session. */
+  private desktopNotify(event: AlertEvent, s: Session, now: number): void {
+    if (!decideNotify({ event, sessionId: s.id, now, prefs: this.settings.notify, focused: document.hasFocus(), fromClaude: s.agent.hasHookEvents, last: this.lastNotified })) return;
+    this.lastNotified[sessionKey(event, s.id)] = now;
+    const m = this.sessions;
+    const t = notifyText(event, m ? m.title(s) : "Claude", s.agent.activity);
+    showDesktopNotification(t.title, t.body, () => {
+      raiseWindow(window);
+      void this.activateView().then(() => {
+        if (!this.sessions?.get(s.id)) return;
+        this.sessions.setActive(s.id);
+        this.sessions.term(s.id)?.focus();
+      });
+    });
+  }
+
+  /** Alt+1..9: focus the session in that tile of the active (or first) terminal view. */
+  private focusTile(n: number): void {
+    const view = this.app.workspace.getActiveViewOfType(TermView)
+      ?? this.app.workspace.getLeavesOfType(VIEW_TYPE).map((l) => l.view).find((v): v is TermView => v instanceof TermView);
+    view?.focusTile(n);
   }
 
   private updateStatusBar(): void {

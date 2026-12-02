@@ -1,6 +1,7 @@
 import type { ModuleSettingsDef } from "../../../core";
 import type { PathMode } from "./vault-paths";
 import { DEFAULT_SOUNDS, type SoundSettings } from "./alert";
+import { DEFAULT_NOTIFY, type NotifyPrefs } from "./desktop-notify";
 import { DEFAULT_APPEARANCE, mergeAppearance, type AppearanceSettings } from "./appearance";
 import { parsePersisted, PERSIST_VERSION, type PersistedSession } from "./persist";
 
@@ -37,6 +38,8 @@ export interface TermSettings {
   /** Share of the session sidebar height given to the checklist (0..1). */
   todoRatio: number;
   sounds: SoundSettings;
+  /** OS notifications per event while Obsidian is in the background. */
+  notify: NotifyPrefs;
   appearance: AppearanceSettings;
 }
 
@@ -59,6 +62,7 @@ export const DEFAULT_SETTINGS: TermSettings = {
   todoFile: "Todo.md",
   todoRatio: 0.5,
   sounds: DEFAULT_SOUNDS,
+  notify: DEFAULT_NOTIFY,
   appearance: DEFAULT_APPEARANCE,
 };
 
@@ -91,6 +95,7 @@ export function normalizeTerm(ns: object): void {
   const d = ns as unknown as TermData;
   d.savedFolders = (Array.isArray(d.savedFolders) ? d.savedFolders : []).map((f) => ({ ...f }));
   d.sounds = mergeSounds(d.sounds);
+  d.notify = { ...DEFAULT_NOTIFY, ...(d.notify as Partial<NotifyPrefs> | undefined) };
   d.appearance = mergeAppearance(d.appearance);
   d.sessions = parsePersisted(d.sessions);
   if (typeof d.version !== "number") d.version = PERSIST_VERSION;

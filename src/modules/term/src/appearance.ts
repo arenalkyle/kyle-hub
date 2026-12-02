@@ -202,6 +202,10 @@ export function buildXtermTheme(palette: Palette, terminalOpacity: number): Xter
     cursor: palette.cursor,
     cursorAccent: palette.background,
     selectionBackground: palette.selection,
+    // Scrollbar thumb in the text colour so it shows on any palette.
+    scrollbarSliderBackground: withAlpha(palette.foreground, 30),
+    scrollbarSliderHoverBackground: withAlpha(palette.foreground, 45),
+    scrollbarSliderActiveBackground: withAlpha(palette.foreground, 60),
   };
   ANSI_KEYS.forEach((k, i) => { t[k] = palette.ansi[i] ?? "#000000"; });
   return t;

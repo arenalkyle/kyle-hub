@@ -148,6 +148,7 @@ PATH: ${process.env.PATH ?? ""}`)
     this.displayRetro(el);
     this.displayAppearance(el);
     this.displaySounds(el);
+    this.displayNotify(el);
   }
 
   private displayRetro(el: HTMLElement): void {
@@ -296,6 +297,13 @@ PATH: ${process.env.PATH ?? ""}`)
         this.display();
       }),
     );
+  }
+
+  private displayNotify(el: HTMLElement): void {
+    const n = this.plugin.settings.notify;
+    new Setting(el).setName("Desktop notifications").setDesc("System notifications from Claude sessions while Obsidian is in the background. Clicking one opens the session. macOS asks once to allow Obsidian.").setHeading();
+    new Setting(el).setName("Needs input").addToggle((t) => t.setValue(n["needs-input"]).onChange((v) => { n["needs-input"] = v; void this.plugin.saveSettings(); }));
+    new Setting(el).setName("Finished").addToggle((t) => t.setValue(n.finished).onChange((v) => { n.finished = v; void this.plugin.saveSettings(); }));
   }
 
   private displaySounds(el: HTMLElement): void {
