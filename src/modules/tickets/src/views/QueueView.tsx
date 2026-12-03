@@ -25,6 +25,8 @@ function QueueApp({ tab }: { tab: QueueTab }) {
   const svc = plugin.hub.services.get("tickets");
   const launcher = plugin.hub.services.get("launcher");
   const running = launcher?.runningTickets() ?? new Map<string, string>();
+  // `issues` changes whenever the store does and svc.queue() reads the store, so it is the recompute trigger.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   const ready = useMemo(() => new Set((svc?.queue() ?? []).map((i) => i.id)), [svc, issues]);
 
   const { todo, triage } = useMemo(() => {

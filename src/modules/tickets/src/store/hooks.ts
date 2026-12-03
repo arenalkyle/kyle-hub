@@ -37,10 +37,11 @@ export function usePrs(urls: readonly string[]): PrEntry[] {
   const subscribe = useCallback((cb: () => void) => prs.subscribe(cb), [prs]);
   const version = useSyncExternalStore(subscribe, () => prs.getVersion());
   const key = urls.join("\n");
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   return useMemo(() => urls.map((url) => {
     const canonical = parsePrUrl(url)?.url ?? null;
     return { url, canonical, info: canonical ? prs.get(canonical) : undefined };
+    // Keyed on the joined urls (`key`), not the array identity, which changes every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }), [prs, key, version]);
 }
 

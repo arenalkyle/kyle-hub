@@ -71,7 +71,7 @@ export function Picker<T>(p: PickerProps<T>) {
   // The popover is rendered hidden until positioned; focus only once it is visible.
   useEffect(() => {
     if (placed) (searchable ? inputRef.current : ref.current)?.focus({ preventScroll: true });
-  }, [placed]);
+  }, [placed, searchable]);
   // Safety net: if something other than a click elsewhere drops focus to nothing, take it back.
   const onInputBlur = () => {
     requestAnimationFrame(() => {
