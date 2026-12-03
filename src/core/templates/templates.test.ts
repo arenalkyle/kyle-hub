@@ -27,6 +27,11 @@ describe("readTemplate", () => {
     expect(readTemplate(vault, "repo-note")).toBe("vault text");
   });
 
+  it("reads a CRLF override (saved by a Windows editor) as LF", () => {
+    writeTemplate(vault, "repo-note", "---\r\ndoctype: overview\r\n---\r\nbody\r\n");
+    expect(readTemplate(vault, "repo-note")).toBe("---\ndoctype: overview\n---\nbody\n");
+  });
+
   it("picks up a direct edit on the next read without any reload", () => {
     writeTemplate(vault, "daily-reminder", "first");
     expect(readTemplate(vault, "daily-reminder")).toBe("first");

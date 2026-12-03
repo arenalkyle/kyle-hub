@@ -1,1 +1,3 @@
 src/modules/tickets/test/fixtures/** -text
+# Bundled templates are parsed with LF-only regexes: keep them LF on every checkout (Windows CI uses autocrlf).
+src/**/*.md text eol=lf

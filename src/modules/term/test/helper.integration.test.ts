@@ -52,7 +52,8 @@ describe.skipIf(!available)("pty helper (integration)", () => {
       if (!exited) child.kill();
       expect(wasExited).toBe(true);
     }
-  });
+    // Its own wait is 15 s plus 1.5 s for the exit check; PowerShell starts slowly on CI runners.
+  }, 20000);
 
   // Windows 10's in-box ConPTY swallows this switch, so xterm reflowed Claude's full-screen UI into duplicate banners.
   it.runIf(isWin)("passes the alternate-screen switch through", async () => {

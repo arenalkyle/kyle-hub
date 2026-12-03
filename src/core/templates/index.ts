@@ -48,7 +48,8 @@ export function hasVaultTemplate(vaultRoot: string, id: TemplateId): boolean {
 export function readTemplate(vaultRoot: string | undefined, id: TemplateId): string {
   if (vaultRoot !== undefined) {
     try {
-      return fs.readFileSync(templatePath(vaultRoot, id), "utf8");
+      // Overrides saved by Windows editors may be CRLF; template parsing expects LF.
+      return fs.readFileSync(templatePath(vaultRoot, id), "utf8").replace(/\r\n/g, "\n");
     } catch {
       /* missing or unreadable override: fall back to the shipped default */
     }
