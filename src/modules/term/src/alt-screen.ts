@@ -26,9 +26,23 @@ export const WHEEL_REPORT = /^\x1b\[<6[45];\d+;\d+M$/;
  * asked for the mouse; in other full-screen apps it does nothing: xterm's default there is Up/Down, which would cycle
  * prompt history.
  */
-export function keepMouseLocal(term: Terminal): void {
+export interface WheelControl {
+  /** True while a full-screen app has the wheel (alternate screen with SGR wheel reporting on). */
+  active(): boolean;
+  /** Sends `count` wheel reports (up or down) at the middle of the screen. */
+  scroll(up: boolean, count: number): void;
+}
+
+export function keepMouseLocal(term: Terminal, onReports?: (up: boolean, count: number) => void): WheelControl {
   const requested = new Set<number>();
   let travel = 0;
+  const active = (): boolean =>
+    term.buffer.active.type === "alternate" && requested.has(SGR_ENCODING) && WHEEL_MODES.some((mode) => requested.has(mode));
+  const send = (up: boolean, count: number, col: number, row: number): void => {
+    const report = `\x1b[<${up ? 64 : 65};${col};${row}M`;
+    for (let i = 0; i < count; i++) term.input(report, false);
+    onReports?.(up, count);
+  };
 
   term.parser.registerCsiHandler({ prefix: "?", final: "h" }, (params) => {
     for (const p of params) if (typeof p === "number" && MOUSE_MODES.has(p)) requested.add(p);
@@ -47,7 +61,7 @@ export function keepMouseLocal(term: Terminal): void {
   term.attachCustomWheelEventHandler((e) => {
     if (term.buffer.active.type !== "alternate") return true;
     if (e.deltaY === 0 || e.ctrlKey || e.shiftKey) return false;
-    if (!requested.has(SGR_ENCODING) || !WHEEL_MODES.some((mode) => requested.has(mode))) return false;
+    if (!active()) return false;
     e.preventDefault();
 
     if (Math.sign(e.deltaY) !== Math.sign(travel)) travel = 0;
@@ -62,10 +76,18 @@ export function keepMouseLocal(term: Terminal): void {
     if (!cell) return false;
     // The text moves under a selection, which would then copy something other than what was selected.
     term.clearSelection();
-    const report = `\x1b[<${e.deltaY < 0 ? 64 : 65};${cell.col};${cell.row}M`;
-    for (let i = 0; i < count; i++) term.input(report, false);
+    send(e.deltaY < 0, count, cell.col, cell.row);
     return false;
   });
+
+  return {
+    active,
+    scroll(up, count) {
+      if (count <= 0 || !active()) return;
+      term.clearSelection();
+      send(up, count, Math.max(1, Math.ceil(term.cols / 2)), Math.max(1, Math.ceil(term.rows / 2)));
+    },
+  };
 }
 
 /** The 1-based cell under a viewport point, clamped to the grid. */

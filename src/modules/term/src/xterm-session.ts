@@ -5,6 +5,7 @@ import { WebglAddon } from "@xterm/addon-webgl";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import type { TermHandlers, TermLike } from "./session-manager";
 import { keepMouseLocal, serializeFlat } from "./alt-screen";
+import { ChatScrollbar } from "./chat-scroll";
 import { decideKey } from "./keys";
 import { clampFont, type XtermTheme } from "./appearance";
 import { imageFrom, quotePaths, saveImage } from "./paste-file";
@@ -38,6 +39,8 @@ export class XtermSession implements TermLike {
   private gl: WebglAddon | null = null;
   /** Per-session zoom; null = follow the setting. Not persisted. */
   private zoom: number | null = null;
+  /** Scrollbar for Claude's own chat history while it runs full screen. */
+  private chatBar: ChatScrollbar;
 
   constructor(h: TermHandlers, private look: () => TermLook, private onDispose?: (t: XtermSession) => void) {
     const l = look();
@@ -60,8 +63,12 @@ export class XtermSession implements TermLike {
     term.loadAddon(this.serializer);
     // Clicking a plain-text URL opens it in the system browser.
     term.loadAddon(new WebLinksAddon((e, uri) => { e.preventDefault(); openExternal(uri); }));
-    keepMouseLocal(term);
-    term.onData(h.onInput);
+    this.chatBar = new ChatScrollbar(term, this.el);
+    this.chatBar.attach(keepMouseLocal(term, (up, count) => this.chatBar.onReports(up, count)));
+    term.onData((data) => {
+      this.chatBar.onInput(data);
+      h.onInput(data);
+    });
     term.onResize(({ cols, rows }) => h.onResize(cols, rows));
     term.onTitleChange(h.onTitle);
     term.onBell(h.onBell);
@@ -161,7 +168,7 @@ export class XtermSession implements TermLike {
   write(data: string): void { this.term.write(data); }
   serialize(lines: number): string { return serializeFlat(this.serializer, lines); }
   reset(): void { this.term.reset(); }
-  dispose(): void { this.onDispose?.(this); this.el.remove(); this.term.dispose(); }
+  dispose(): void { this.onDispose?.(this); this.chatBar.dispose(); this.el.remove(); this.term.dispose(); }
   focus(): void { this.term.focus(); }
 
   attach(parent: HTMLElement): void {

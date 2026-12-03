@@ -209,7 +209,41 @@ export function attributeCommits(runs: readonly BriefRun[], commits: readonly Br
   return { byRun, other };
 }
 
-/** The brief note: headline totals, then sessions (with their commits), other commits, and ticket activity. */
+interface ProjectGroup {
+  label: string;
+  runs: { run: BriefRun; commits: BriefCommit[] }[];
+  commits: BriefCommit[];
+}
+
+const normRoot = (p: string): string => p.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+const runLabel = (r: BriefRun): string => r.repo ?? (baseName(r.root ?? r.cwd ?? "") || "unknown folder");
+
+/** Groups sessions and commits by project: the repo root when known, else the session's folder name. */
+function groupByProject(runs: readonly BriefRun[], byRun: readonly BriefCommit[][], other: readonly BriefCommit[]): ProjectGroup[] {
+  const groups = new Map<string, ProjectGroup>();
+  const get = (key: string, label: string): ProjectGroup => {
+    let g = groups.get(key);
+    if (!g) groups.set(key, (g = { label, runs: [], commits: [] }));
+    return g;
+  };
+  runs.forEach((r, i) => {
+    const label = runLabel(r);
+    const g = get(r.root ? normRoot(r.root) : `name:${label.toLowerCase()}`, label);
+    const cs = byRun[i] ?? [];
+    g.runs.push({ run: r, commits: cs });
+    g.commits.push(...cs);
+  });
+  for (const c of other) get(normRoot(c.root), baseName(c.root)).commits.push(c);
+  for (const g of groups.values()) g.commits.sort((a, b) => a.t.localeCompare(b.t));
+  // Busiest project first: most time spent, then most commits.
+  const time = (g: ProjectGroup): number => g.runs.reduce((s, x) => s + x.run.durationMs, 0);
+  return [...groups.values()].sort((a, b) => time(b) - time(a) || b.commits.length - a.commits.length || a.label.localeCompare(b.label));
+}
+
+/**
+ * The brief note: headline totals, then one section per project holding its sessions, commits, files changed and the
+ * tickets its sessions worked on; tickets touched outside any session come last.
+ */
 export function renderBrief(input: BriefInput): string {
   const { window: w, tz } = input;
   const runs = [...input.runs].sort((a, b) => a.start.localeCompare(b.start));
@@ -218,54 +252,75 @@ export function renderBrief(input: BriefInput): string {
   const totalMs = runs.reduce((s, r) => s + r.durationMs, 0);
   const totalUsd = runs.reduce((s, r) => s + r.costUsd, 0);
   const covered = w.firstDay === w.lastDay ? dayLabel(w.firstDay, tz) : `${dayLabel(w.firstDay, tz)} to ${dayLabel(w.lastDay, tz)}`;
+  const plural = (n: number, s: string): string => `${n} ${s}${n === 1 ? "" : "s"}`;
+  const multiDay = w.firstDay !== w.lastDay;
+  const when = (iso: string): string => (multiDay ? dayClock(iso, tz) : clock(iso, tz));
+  const tickets = new Map(input.tickets.map((t) => [t.id, t]));
+  const shownTickets = new Set<string>();
+
+  const ticketLines = (t: BriefTicket, indent: string): string[] => {
+    const lines = [`${indent}- **${t.id}** ${oneLine(t.title, 100)}: now *${t.status}*${t.created ? " (new)" : ""}`];
+    const entries = [...t.entries].sort((a, b) => a.t.localeCompare(b.t));
+    for (const e of entries.slice(-MAX_TICKET_ENTRIES)) lines.push(`${indent}  - ${e.t.slice(5, 16).replace("T", " ")} ${oneLine(e.text)}`);
+    return lines;
+  };
+
   const out: string[] = [];
   out.push(`# Morning brief: ${dayLabel(w.key, tz)}`, "", `Covers ${covered} (${tz}).`, "");
-  const plural = (n: number, s: string): string => `${n} ${s}${n === 1 ? "" : "s"}`;
   out.push(`**${plural(runs.length, "session")} · ${formatDuration(totalMs)} · ${usd(totalUsd)} · ${plural(commits.length, "commit")} · ${plural(input.tickets.length, "ticket")} touched**`, "");
 
-  out.push("## Sessions", "");
-  if (runs.length === 0) out.push("No Claude sessions.", "");
-  runs.forEach((r, i) => {
-    const where = r.repo ?? (r.cwd ? baseName(r.cwd) : "unknown folder");
-    const ticket = r.ticketId ? ` · ${r.ticketId}${r.ticketTitle ? ` ${oneLine(r.ticketTitle, 80)}` : ""}` : "";
-    const span = `${dayClock(r.start, tz)}–${clock(r.end ?? r.start, tz)}`;
-    out.push(`### ${where}${ticket}`, "");
-    const facts = [`${span} (${formatDuration(r.durationMs)})`, usd(r.costUsd)];
-    if (r.outcome) facts.push(`outcome: ${r.outcome}`);
-    if (r.errors > 0) facts.push(plural(r.errors, "tool error"));
-    out.push(`- ${facts.join(" · ")}`);
-    const cs = byRun[i] ?? [];
-    if (cs.length > 0) {
-      out.push(`- Commits (${cs.length}):`);
-      for (const c of cs) out.push(`  - \`${c.hash}\` ${oneLine(c.subject)}`);
-    }
-    if (r.filesChanged.length > 0) {
-      const shown = r.filesChanged.slice(0, MAX_FILES).map((f) => `\`${f}\``).join(", ");
-      const more = r.filesChanged.length > MAX_FILES ? ` and ${r.filesChanged.length - MAX_FILES} more` : "";
-      out.push(`- Files changed (${r.filesChanged.length}): ${shown}${more}`);
-    }
-    if (cs.length === 0 && r.filesChanged.length === 0) out.push("- No commits or file changes.");
-    out.push("");
-  });
+  const groups = groupByProject(runs, byRun, other);
+  if (groups.length === 0) out.push("No Claude sessions or commits.", "");
+  for (const g of groups) {
+    const ms = g.runs.reduce((s, x) => s + x.run.durationMs, 0);
+    const cost = g.runs.reduce((s, x) => s + x.run.costUsd, 0);
+    const head = g.runs.length > 0
+      ? [plural(g.runs.length, "session"), formatDuration(ms), usd(cost), plural(g.commits.length, "commit")]
+      : [plural(g.commits.length, "commit"), "no sessions"];
+    out.push(`## ${g.label}`, "", `*${head.join(" · ")}*`, "");
 
-  if (other.length > 0) {
-    out.push("## Other commits", "");
-    const roots = [...new Set(other.map((c) => c.root))];
-    for (const root of roots) {
-      out.push(`### ${baseName(root)}`, "");
-      for (const c of other.filter((x) => x.root === root)) out.push(`- \`${c.hash}\` ${oneLine(c.subject)} (${dayClock(c.t, tz)})`);
+    for (const { run: r, commits: cs } of g.runs) {
+      const facts = [`${when(r.start)}–${clock(r.end ?? r.start, tz)} (${formatDuration(r.durationMs)})`, usd(r.costUsd)];
+      if (r.ticketId) facts.push(`${r.ticketId}${r.ticketTitle ? ` ${oneLine(r.ticketTitle, 80)}` : ""}`);
+      if (r.outcome) facts.push(`outcome: ${r.outcome}`);
+      if (cs.length > 0) facts.push(plural(cs.length, "commit"));
+      if (r.errors > 0) facts.push(plural(r.errors, "tool error"));
+      out.push(`- ${facts.join(" · ")}`);
+    }
+    if (g.runs.length > 0) out.push("");
+
+    if (g.commits.length > 0) {
+      out.push("**Commits**", "");
+      for (const c of g.commits) out.push(`- \`${c.hash}\` ${oneLine(c.subject)} (${when(c.t)})`);
+      out.push("");
+    }
+
+    const files = [...new Set(g.runs.flatMap((x) => x.run.filesChanged))];
+    if (files.length > 0) {
+      const shown = files.slice(0, MAX_FILES).map((f) => `\`${f}\``).join(", ");
+      const more = files.length > MAX_FILES ? ` and ${files.length - MAX_FILES} more` : "";
+      out.push(`**Files changed (${files.length}):** ${shown}${more}`, "");
+    }
+
+    const ids = [...new Set(g.runs.map((x) => x.run.ticketId).filter((id): id is string => !!id && tickets.has(id) && !shownTickets.has(id)))];
+    if (ids.length > 0) {
+      out.push("**Tickets**", "");
+      for (const id of ids) {
+        shownTickets.add(id);
+        out.push(...ticketLines(tickets.get(id) as BriefTicket, ""));
+      }
       out.push("");
     }
   }
 
-  out.push("## Tickets", "");
-  if (input.tickets.length === 0) out.push("No ticket activity.", "");
-  for (const t of [...input.tickets].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))) {
-    out.push(`- **${t.id}** ${oneLine(t.title, 100)}: now *${t.status}*${t.created ? " (new)" : ""}`);
-    const entries = [...t.entries].sort((a, b) => a.t.localeCompare(b.t));
-    for (const e of entries.slice(-MAX_TICKET_ENTRIES)) out.push(`  - ${e.t.slice(5, 16).replace("T", " ")} ${oneLine(e.text)}`);
+  const rest = [...input.tickets].filter((t) => !shownTickets.has(t.id)).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }));
+  if (rest.length > 0) {
+    out.push(groups.length > 0 ? "## Other ticket activity" : "## Tickets", "");
+    for (const t of rest) out.push(...ticketLines(t, ""));
+    out.push("");
+  } else if (input.tickets.length === 0) {
+    out.push("No ticket activity.", "");
   }
-  out.push("");
   return out.join("\n");
 }
 

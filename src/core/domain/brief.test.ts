@@ -68,16 +68,43 @@ describe("renderBrief", () => {
     expect(md).toContain("# Morning brief: Monday, Nov 30");
     expect(md).toContain("Covers Friday, Nov 27 to Sunday, Nov 29");
     expect(md).toContain("**1 session · 1h 00m · $1.50 · 1 commit · 1 ticket touched**");
-    expect(md).toContain("### kyle-hub · TIX-3 Fix it");
-    expect(md).toContain("Fri 09:00–10:00");
-    expect(md).toContain("  - `abc123` feat: thing");
+    expect(md).toContain("## kyle-hub");
+    expect(md).toContain("*1 session · 1h 00m · $1.50 · 1 commit*");
+    expect(md).toContain("- Fri 09:00–10:00 (1h 00m) · $1.50 · TIX-3 Fix it · 1 commit");
+    expect(md).toContain("- `abc123` feat: thing (Fri 09:40)");
+    expect(md).toContain("**Files changed (1):** `a.ts`");
     expect(md).toContain("- **TIX-3** Fix it: now *Done*");
     expect(md).toContain("  - 11-27 09:41 status → Done");
-    expect(md).not.toContain("## Other commits");
+    expect(md).not.toContain("Other ticket activity");
+  });
+  it("puts every session, commit and file of one project in one section", () => {
+    const md = renderBrief({
+      window: briefWindow("2026-12-02", TZ),
+      tz: TZ,
+      runs: [
+        run({ runId: "r1", repo: "kyle-hub", root: "/r/kh", start: "2026-12-01T15:00:00Z", end: "2026-12-01T16:00:00Z", filesChanged: ["a.ts"] }),
+        run({ runId: "r2", repo: "kyle-hub", root: "/r/kh", start: "2026-12-01T18:00:00Z", end: "2026-12-01T19:00:00Z", filesChanged: ["a.ts", "b.ts"] }),
+      ],
+      commits: [
+        { hash: "c1", t: "2026-12-01T15:30:00Z", subject: "feat: one", root: "/r/kh" },
+        { hash: "c2", t: "2026-12-01T22:00:00Z", subject: "fix: later", root: "/r/kh" },
+        { hash: "c3", t: "2026-12-01T22:00:00Z", subject: "docs: elsewhere", root: "/r/other" },
+      ],
+      tickets: [{ id: "TIX-9", title: "Loose", status: "Todo", created: true, entries: [] }],
+    });
+    expect(md.match(/^## kyle-hub$/gm)).toHaveLength(1);
+    expect(md).toContain("*2 sessions · 2h 00m · $3.00 · 2 commits*");
+    expect(md).toContain("- `c2` fix: later (16:00)");
+    expect(md).toContain("**Files changed (2):** `a.ts`, `b.ts`");
+    expect(md).toContain("## other");
+    expect(md).toContain("*1 commit · no sessions*");
+    expect(md.indexOf("## kyle-hub")).toBeLessThan(md.indexOf("## other"));
+    expect(md).toContain("## Other ticket activity");
+    expect(md).toContain("- **TIX-9** Loose: now *Todo* (new)");
   });
   it("says so when the days were quiet", () => {
     const md = renderBrief({ window: briefWindow("2026-12-01", TZ), tz: TZ, runs: [], commits: [], tickets: [] });
-    expect(md).toContain("No Claude sessions.");
+    expect(md).toContain("No Claude sessions or commits.");
     expect(md).toContain("No ticket activity.");
   });
 });

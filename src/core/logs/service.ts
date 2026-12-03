@@ -6,6 +6,7 @@ import { dataDir } from "../paths";
 import { BUILTIN_RULES, makeRedactor, redact } from "../redact";
 import { parseTranscriptLine, type ParseState } from "./parse";
 import { readSpoolSince } from "./spool";
+import { PRICES_VERSION } from "./prices";
 import { countSince as countIndexSince, mergeIndex, queryRuns, readIndex, spendByDay as spendIndexByDay, summarizeRun, writeIndexAtomic } from "./runIndex";
 import { DEFAULT_RETENTION, sweepProfile, type RetentionPolicy, type SweepResult } from "./retention";
 import { PROFILES, type AccessRecord, type DerivedRecord, type HookEvent, type HumanOpenEntry, type HumanOpenEvent, type IngestOptions, type IngestResult, type LogService, type PriceTable, type Profile, type RepoMapEntry, type RunIndexEntry, type RunMeta, type RunQuery, type SpendDay, type UsageEvent } from "./types";
@@ -34,6 +35,8 @@ interface SessionEntry {
 interface State {
   version: typeof STATE_VERSION;
   lastIngest?: string;
+  /** PRICES_VERSION the index costs were last computed with. */
+  pricesVersion?: number;
   transcripts: Record<string, TranscriptEntry>;
   hooks: Record<string, number>;
   sessions: Record<string, SessionEntry>;
@@ -67,6 +70,15 @@ export function defaultProjectsDir(env: Record<string, string | undefined> = pro
 const normPath = (p: string): string => path.resolve(p).replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
 
 /** Longest repo-map prefix wins; unmatched or missing cwd → home. */
+/** Run ids with a file under `<dir>/runs`. */
+function listRunIds(dir: string): string[] {
+  try {
+    return fs.readdirSync(path.join(dir, "runs")).filter((f) => f.endsWith(".jsonl")).map((f) => f.slice(0, -".jsonl".length));
+  } catch {
+    return [];
+  }
+}
+
 export function resolveRepo(cwd: string | undefined, repoMap: readonly RepoMapEntry[]): { profile: Profile; repo?: string } {
   if (!cwd) return { profile: "home" };
   const c = normPath(cwd);
@@ -249,7 +261,15 @@ export class FileLogService implements LogService {
         changed = (await this.ingestFile(f.file, f.cwd, profile, f.accountId, state, batch, result)) || changed;
       }
       const touched = await this.flush(dir, batch, result);
-      if (touched.length > 0) this.updateIndex(dir, touched);
+      if (state.pricesVersion !== PRICES_VERSION) {
+        // Price table changed (or runs predate it): re-summarize every run so stored costs are current.
+        const all = [...new Set([...touched, ...listRunIds(dir)])];
+        if (all.length > 0) {
+          this.updateIndex(dir, all);
+          state.pricesVersion = PRICES_VERSION;
+          changed = true;
+        }
+      } else if (touched.length > 0) this.updateIndex(dir, touched);
       if (changed) {
         state.lastIngest = this.now().toISOString();
         await saveState(dir, state);

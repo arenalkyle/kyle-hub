@@ -1,10 +1,18 @@
 import fs from "node:fs";
 import path from "node:path";
+import { costOf, priceFor } from "./prices";
 import type { DerivedRecord, RunIndexEntry, RunQuery, SpendDay } from "./types";
 
 export const INDEX_FILE = "index.jsonl";
 
 const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : undefined);
+
+const n = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
+/** Cost of a usage record ingested before its model had a price (older runs stored no `costUsd`). */
+function usageCost(r: DerivedRecord): number {
+  const price = priceFor(str(r.model));
+  return price ? costOf(price, { inputTokens: n(r.inputTokens), outputTokens: n(r.outputTokens), cacheRead: n(r.cacheRead), cacheWrite: n(r.cacheWrite) }) : 0;
+}
 
 /** Summarizes one run's derived records (header first, as written by ingest). Undefined when there is no header. */
 export function summarizeRun(runId: string, records: readonly DerivedRecord[]): RunIndexEntry | undefined {
@@ -24,7 +32,7 @@ export function summarizeRun(runId: string, records: readonly DerivedRecord[]): 
     if (r.t > end) end = r.t;
     switch (r.type) {
       case "usage":
-        if (typeof r.costUsd === "number") costUsd += r.costUsd;
+        costUsd += typeof r.costUsd === "number" ? r.costUsd : usageCost(r);
         model = str(r.model) ?? model;
         break;
       case "tool_call":

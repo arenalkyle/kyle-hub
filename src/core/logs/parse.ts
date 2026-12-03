@@ -2,6 +2,7 @@ import { countHits, searchRoot, toVaultRelative } from "../domain/access";
 import { BUILTIN_RULES, redact } from "../redact";
 import { isShellTool, isWriteTool, normalizeCommand, normalizeSig, pathRel } from "./normalize";
 import type { DerivedRecord, PriceTable, Profile } from "./types";
+import { costOf, priceFor } from "./prices";
 
 type Obj = Record<string, unknown>;
 
@@ -52,20 +53,15 @@ function textOf(content: unknown): string {
 }
 
 function usageRecord(t: string, model: string, usage: Obj, ctx: ParseCtx): DerivedRecord {
-  const rec: DerivedRecord = {
-    type: "usage",
-    t,
-    model,
+  const tokens = {
     inputTokens: num(usage.input_tokens),
     outputTokens: num(usage.output_tokens),
     cacheRead: num(usage.cache_read_input_tokens),
     cacheWrite: num(usage.cache_creation_input_tokens),
   };
-  const price = ctx.prices?.[model];
-  if (price) {
-    const cost = (rec.inputTokens as number) * price.input + (rec.outputTokens as number) * price.output + (rec.cacheRead as number) * price.cacheRead + (rec.cacheWrite as number) * price.cacheWrite;
-    rec.costUsd = Math.round(cost * 100) / 1e8; // prices are per million tokens; round to 1e-8 USD
-  }
+  const rec: DerivedRecord = { type: "usage", t, model, ...tokens };
+  const price = priceFor(model, ctx.prices);
+  if (price) rec.costUsd = costOf(price, tokens);
   return rec;
 }
 

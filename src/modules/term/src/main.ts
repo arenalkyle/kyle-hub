@@ -299,6 +299,7 @@ export default class TermHost {
     const url = this.bgUrl(notify);
     return {
       "--kh-term-bg": toHex(this.currentPalette().background),
+      "--kh-term-fg": toHex(this.currentPalette().foreground),
       "--kh-term-img": url ? `url("${url}")` : "none",
       "--kh-term-img-opacity": String(a.imageOpacity / 100),
       "--kh-term-img-blur": `${blurPx(a.imageBlur)}px`,

@@ -839,3 +839,12 @@
 .kh-brief-modal .modal-content { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .kh-brief-body { overflow-y: auto; flex: 1; min-height: 0; padding-right: var(--size-4-2); user-select: text; }
 .kh-brief-footer { display: flex; justify-content: flex-end; padding-top: var(--size-4-3); border-top: 1px solid var(--background-modifier-border); margin-top: var(--size-4-2); }
+
+/* Claude's own chat scrollbar: full-screen apps have no xterm scrollback, so this one drives the app's scrolling. */
+.kh-term-term { position: relative; }
+.kh-term-chatbar { position: absolute; top: 4px; bottom: 4px; right: 1px; width: 10px; z-index: 10; display: none; cursor: default; border-radius: 5px; }
+.kh-term-chatbar.is-shown { display: block; }
+.kh-term-chatbar:hover, .kh-term-chatbar.is-dragging { background: color-mix(in srgb, var(--kh-term-fg, var(--text-normal)) 8%, transparent); }
+.kh-term-chatbar-thumb { position: absolute; left: 2px; right: 2px; min-height: 16px; border-radius: 4px; background: color-mix(in srgb, var(--kh-term-fg, var(--text-normal)) 30%, transparent); }
+.kh-term-chatbar:hover .kh-term-chatbar-thumb { background: color-mix(in srgb, var(--kh-term-fg, var(--text-normal)) 45%, transparent); }
+.kh-term-chatbar.is-dragging .kh-term-chatbar-thumb { background: color-mix(in srgb, var(--kh-term-fg, var(--text-normal)) 60%, transparent); }
