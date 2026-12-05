@@ -1,0 +1,181 @@
+# Office v2 + Command Center declutter: plan
+
+Status: **plan, not started** (written 2026-12-05). Phases 22–26 in [PHASES.md](../PHASES.md). Builds on the Office backdrop (phases 20–21, [OFFICE-SPEC.md](OFFICE-SPEC.md), [ADR-0015](../adr/0015-backdrop-scenes.md)).
+
+## Goal
+
+The Command Center becomes the office. The room fills most of the screen on ultrawide (about 3200x1350 CSS px) and normal monitors, with enough floor to zoom and drag around. The office is busy and fun to click: desk pods, a nicer boss office, a lounge with TVs and sofas, a games corner with ping-pong, old-tech office props, and a richer floor. Characters lounge, get up to work and play ping-pong now and then. Most of the cards become small HUD pieces or objects in the room.
+
+## What the user asked for (2026-12-05, from a screenshot of the current build)
+
+1. The room is too small on screen. Fill more of the view, on both ultrawide and normal views, with room to zoom and pan.
+2. The floor needs more detail. Ignore the props along the walls next to the boss.
+3. A better boss desk and better worker desks. Group desks in pods of 4 (at least 2) facing each other.
+4. More stuff around the office, including things you'd see in an old tech office. TVs and somewhere to sit.
+5. A lounge off to the side where agents sit, then get up and go to work. Ping-pong tables with agents playing now and then.
+6. Clickable objects that do something:
+   - a worker opens its terminal
+   - objects show live stats
+   - the boss desk runs Retro
+   - toys, plus anything else that fits.
+7. Command Center cards:
+   - remove **Recent runs** and **Open proposals**
+   - make **Retro** much smaller and make it useful. It runs and creates a ticket, but the user isn't sure the ticket is useful.
+   - move **Brain vitals** and **System** into the room as something interactive
+   - shrink **Triage / Running / Needs attention / Queue** to small items over the room, or mostly remove them
+   - work **Spend** into the room's design.
+8. It should look interactive, not like a bland board.
+
+## Design decisions (settled; change them only with the user)
+
+- **Cards vs. backdrop.** The declutter applies when the Office backdrop is selected. With the Brain backdrop, keep the current cards, minus Recent runs and Open proposals, which are removed everywhere.
+- **HUD.** One compact strip in the top-left corner over the room, made of pill chips: `Triage n`, `Running n`, `Needs you n` (accent colour when > 0), `Queue n`, `Spend $today`, `Retro`.
+  - Each chip is clickable: Tickets, Terminal, the needs-attention session, the queue panel, the spend popover, and run Retro.
+  - The large Needs attention list is removed. Its sessions show a "!" bubble in the room, and the HUD chip cycles through them on click.
+- **Data access.** Spend, vitals, system and queue data come through hub services, never imports from `command-center` (module rule).
+  - Check how `command-center/view.ts` gets them today: its `reader()` and the refresh data.
+  - Move whatever is missing into a `core` service. Proposed: `ccData`, which returns snapshots and has `subscribe`. Register it in `command-center`, or in a small module if that's cleaner.
+  - Record the choice in an ADR if it changes the module boundary.
+- **The room** becomes two layers instead of one character grid:
+  - A **floor map**: an ASCII grid of floor materials. Wood planks, carpet (lounge), tile (kitchenette), rugs as decals, the boss office's dark wood. Each material has 2–3 tile variants picked by a hash, for texture.
+  - A **placement list**: typed objects `{ kind, x, y, w, h, facing }` for multi-tile furniture (desk pods, sofas, ping-pong table 2x3, TV wall, rugs).
+  - A **blocked mask** derived from the two.
+  - Keep `OFFICE-SPEC.md` as the source of truth and update its map section.
+- **Desks have a facing.** A desk has `facing: "NE" | "SW"` (seat south of the desk facing NE, or seat north of it facing SW).
+  - A pod of 4 is a 2x2 block of desk pairs: the back pair faces SW, the front pair faces NE, and the monitors meet in the middle.
+  - A pod of 2 is one facing pair.
+  - Seats, stools and the sim's seat direction come from the facing.
+- **Room size.** About 56x40 tiles. Zones:
+  - boss office in the back corner
+  - open-plan pods in the middle (at least 6 pods of 4, i.e. 24+ desks; the worker cap is 24)
+  - lounge on the left (sofas, coffee table, wall TVs, bean bags, rug)
+  - games corner (2 ping-pong tables, arcade cabinet, foosball)
+  - kitchenette (coffee machine, vending machine, fridge, water cooler)
+  - "old tech" props scattered around: beige tower PCs, CRT monitors, fax/copier, dot-matrix printer, tangled cables, whiteboard, cork board with sticky notes, wall posters, rotary phone, overflowing in-tray, server closet behind glass
+  - entrance with reception.
+- **Camera.**
+  - Default zoom: the smallest whole zoom at which the room is at least as wide as the canvas, so ultrawide fills edge to edge and the view still pans vertically.
+  - Allow zooming out below 1x in fractional steps (0.5, 0.75), down to "whole room visible".
+  - Clamp panning so the room never leaves the view entirely.
+  - Keep localStorage persistence (`kyle-hub:office-camera`). Add a version field and reset when the room size changes.
+- **Performance.**
+  - Bake the static layer (floor, walls, static props) once per zoom into an offscreen canvas. Each frame draws only dynamic entries (characters, animated props, screens, hover outline).
+  - Cull entries outside the view.
+  - Target: 30 fps on the ultrawide with 24 workers and 24 interns. Keep `npm run check-size` under the limit (art is generated or ASCII, so no images).
+- **Clicks vs. drags.**
+  - A press that moves less than 5 CSS px is a click; more is a pan.
+  - Hover shows a 1 px accent outline around the object's sprite (alpha mask) plus a pointer cursor, and a tooltip chip with the object's name.
+- **Popovers** are DOM, not canvas.
+  - One `kh-backdrop-popover` element anchored to the object's screen position. It follows the camera and is clamped to the view.
+  - Styled with Obsidian CSS variables. It closes on Escape, an outside click, or panning far.
+  - Charts reuse the Command Center's existing sparkline helpers if they can be imported through `core`; otherwise move them to `core`.
+
+## Click map (the list to build)
+
+| Object | Click does |
+|---|---|
+| Worker / intern | Focus that session's terminal tile (via the `sessions`/`launcher` services; find or add a `focus(sessionId)` on the term side). Hover: name, state, current ticket. |
+| Boss | Popover: last retro, sessions since, **Run retro** button (same as the HUD chip). Paper stack = today's delivered papers. |
+| Server rack (glass closet) | System popover: CPU, RAM, GPU load/memory/temp/power with sparklines (content of today's System card). LED blink speed follows CPU load. |
+| Whiteboard / bookshelf | Brain vitals popover: score, Docs/Scripts/Skills/Agents counts, notes read, writes, searches, active agents (today's Brain vitals card). The whiteboard shows the score in pixel font in the room. |
+| Wall TVs (lounge) | Spend: the TV screen draws the 30-day spend sparkline live in the room. The popover has today / 7d / 30d and the per-account usage from `usage`. |
+| Queue cork board | Triage / Queue / Needs attention counts as sticky notes in the room. Click opens the Tickets view. |
+| Door / reception bell | Start a new session (launcher service, same as the queue launch button). Confirm first in the popover. |
+| Light switch | Toggle day / evening lighting (overrides the theme for the office only). Persist it. |
+| Ping-pong table | Start a match now: two idle characters walk over, or two "visitor" NPCs if nobody is idle. |
+| Arcade cabinet | Screen lights up with an attract loop. A click shows a tiny high-score popover (sessions closed today = "score"). |
+| Vending / coffee machine | Drops a snack / pours a cup (short animation), plus a one-line quip about today's spend. |
+| Plants | Rustle animation. |
+| Radiator / desk lamp / CRT | Small idle animation toggles (lamp on/off, CRT static). |
+
+## Character behaviour additions (core/domain sim)
+
+- **Lounge.**
+  - Idle sessions (activity `idle`) for more than ~30 s walk to a free lounge seat (sofa or bean bag) and sit facing the TV.
+  - On `working` or `needs-input` they get up and walk back to their desk. The "!" bubble shows wherever they are.
+  - A session's desk stays reserved while it lounges.
+- **Ping-pong.**
+  - Every 3–6 min, if two characters are idle, they walk to a table and play 20–40 s. The rally (ball arc) is drawn by the renderer from a `match` entry in the snapshot.
+  - A new `working` event ends the match early.
+  - The table click starts one at once.
+- **Ambient.** Coffee / vending trips while idle (replacing some cooler wanders), and an occasional TV-watching pose on the sofa.
+- **New poses.** `sit-front` (sitting facing SW, for north-side desk seats and sofas), `play` (paddle swing, 2 frames), `drink`. The character art currently has views `SE` and `NE` only. Sitting facing SW needs a front-facing seated frame whose lower body the desk hides. Draw it.
+- Keep the sim pure and deterministic: seeded RNG, injected clock. Every new behaviour gets unit tests in the existing harness style (`sim.test.ts`).
+
+## Retro (the user: "it makes a ticket but I'm not sure it's useful")
+
+Retro runs: `term/retro/run.ts` detects clusters in run logs and files `finding` tickets.
+
+1. Start with a **grilling sub-step** (Opus, `grilling` skill): open the last retro ticket(s) with the user and ask what they wanted to learn.
+2. Also check why the Command Center says **"No runs yet"** while saying "156 sessions since last retro". If run ingestion is empty or stale, the retro has no input and its output will be thin. Fix ingestion first (`kh logs ingest`, `kh doctor`).
+3. Then pick one of:
+   - (a) a short **retro note** (markdown in the vault: what went wrong, repeat offenders, cost outliers, top 3 suggestions) with tickets only for actionable fixes
+   - (b) better ticket content: evidence excerpts, counts, a concrete proposed rule
+   - (c) both.
+4. UI: retro lives in the HUD chip and the boss popover. The Retro card goes away when the Office backdrop is selected.
+
+## Phases
+
+Each sub-phase is about half a context of work, has one sub-agent, and is one Linear ticket under a new parent ("Office v2"). Build, test and lint pass, then deploy, commit and push after every sub-phase (CLAUDE.md). The preview (`npm run office:preview`) is checked by eye after every art or render sub-phase, with a screenshot attached to the ticket. Model per the global CLAUDE.md: **Sonnet** for sim, hit-testing, layout model and cross-module work; **Haiku** for CSS/HUD and contained art passes. Escalate to Sonnet via `HANDOFF.md`.
+
+### Phase 22 — Command Center declutter + Retro
+
+- **22.1 HUD and card removal** (Haiku)
+  - Remove Recent runs and Open proposals everywhere.
+  - With the Office backdrop: hide the Triage/Running/Needs attention/Queue cards, the Needs attention list, Brain vitals, System, the Spend strip and the Retro card. Add the HUD chip strip (`kh-command-center-hud-`).
+  - The Brain backdrop keeps its cards.
+  - Tests for which cards show per backdrop; update `scripts/cdp-command-center-smoke.mjs`.
+- **22.2 Retro usefulness** (Opus grilling, then Sonnet)
+  - Grill the user on a real retro ticket; fix run ingestion if it's empty; implement the chosen output (note and/or better tickets).
+  - Retro chip in the HUD with running/done/error states.
+
+### Phase 23 — Office v2 model + camera
+
+- **23.1 Layout model** (Sonnet)
+  - Floor-material map + placement list + derived blocked mask, multi-tile footprints, desk facing (seat side, sit direction), zones, lounge seats, ping-pong spots, POIs.
+  - Rewrite `layout.ts` and its tests; keep `Layout`'s existing fields so `sim.ts` changes stay small.
+  - Spec update.
+- **23.2 Big room + camera + static-layer cache** (Sonnet)
+  - The ~56x40 map with all zones (placeholder art allowed for new kinds: coloured iso boxes from `deskgen`'s box helper).
+  - Sim seating for both desk facings. Fit-to-width default zoom, fractional zoom-out, camera versioning, static layer bake, view culling.
+  - Frame-time check with 48 characters.
+
+### Phase 24 — Office v2 art
+
+- **24.1 Desks, boss office, floor** (Sonnet)
+  - Generalise `art/deskgen.ts` into an iso prop kit (boxes, panels, screens, cylinders-as-octagons).
+  - Desk pods for both facings: back-of-monitor view for SW desks, cable trays, desk dividers between facing desks.
+  - Executive boss desk (L-shape, leather chair, nameplate, phone, lamp).
+  - Floor materials with variants, rugs, boss office carpet, skirting boards, wall posters and windows with blinds.
+- **24.2 Props + new character frames** (Sonnet)
+  - Sofas, bean bags, coffee table, wall TVs, ping-pong table + paddles + ball, arcade, foosball, kitchenette set, reception desk.
+  - Old-tech props: beige tower, CRT, copier, dot-matrix, rotary phone, cork board, whiteboard, glass server closet.
+  - Character frames `sit-front`, `play`, `drink`. Art tests (dimensions, palette slots).
+
+### Phase 25 — Office life
+
+- **25.1 Lounge** (Sonnet): idle → lounge seat, get up on work/needs-input, desk reserved, TV watching, coffee/vending trips. Sim tests.
+- **25.2 Ping-pong + ambient** (Sonnet): matches (scheduler, pairing, early end, click-to-start hook), `match` in the snapshot, renderer ball arc, animated props (arcade attract, CRT static, server LED speed input).
+
+### Phase 26 — Interactivity
+
+- **26.1 Hit-testing, hover, popovers, worker click** (Sonnet)
+  - Per-frame hit list from the drawn entries (sprite rect + alpha mask, depth order).
+  - Click/drag threshold, hover outline + tooltip, the DOM popover component.
+  - Worker/intern → focus terminal (add the term-side `focus` if missing).
+  - Toys (light switch, plants, lamps, vending, coffee, arcade, ping-pong click).
+- **26.2 Live data in the room** (Sonnet)
+  - The `ccData` service (or equivalent).
+  - Popovers for servers (System), whiteboard/bookshelf (Brain vitals), TV (Spend + usage), cork board (queue counts → Tickets), boss (Retro), door (new session, confirm).
+  - In-room displays: TV sparkline, whiteboard score, sticky-note counts, server LED speed.
+  - MANUAL-CHECKS section for v2.
+
+Order: 22.1 → 23.1 → 23.2 → 24.1 → 24.2 → 25.1 → 25.2 → 26.1 → 26.2, with 22.2 any time after 22.1 (it needs the user for grilling). 26.2 depends on 22.1's HUD and on the data service.
+
+## Risks / open questions for the planner
+
+- Front-facing seated character frames are the largest art cost. If they read badly, the fallback is SW-facing seats shown from the back (rotate the pod 90° so all seats face NE or NW).
+- Ultrawide at dpr 1.0–1.25 means a 3200–4000 px wide canvas. The static-layer cache is required, not optional.
+- Moving Brain vitals/System into popovers hides at-a-glance numbers. Keep the in-room displays (whiteboard score, LED speed, TV sparkline) so the room still shows them.
+- `term`'s focus-a-session API: confirm what exists before 26.1 (`sessions` service, sidebar row click handler).
+- The light-switch override and the theme's dark mode: decide which wins after a theme change (proposal: the switch wins until Obsidian restarts).
