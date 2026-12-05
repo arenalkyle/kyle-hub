@@ -1,6 +1,6 @@
 // Bundles the office preview into one self-contained HTML file (dist-preview/office-preview.html).
 import { build } from "esbuild";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 
 const root = resolve(import.meta.dirname, "..");
@@ -17,6 +17,8 @@ const result = await build({
   logLevel: "warning",
 });
 const js = (result.outputFiles[0]?.text ?? "").replace(/<\/script/gi, "<\/script");
+// the office's own rules (tooltip, popover) come straight from styles.css, with Obsidian-like fallbacks for its variables
+const officeCss = readFileSync(resolve(root, "styles.css"), "utf8").split("\n").filter((l) => l.startsWith(".kh-backdrop-")).join("\n");
 const html = `<!doctype html>
 <html lang="en">
 <head>
@@ -26,10 +28,15 @@ const html = `<!doctype html>
 <style>
 html, body { margin: 0; height: 100%; background: #8f5e36; overflow: hidden; }
 canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
+canvas.is-hover { cursor: pointer; }
+:root { --background-secondary: #262626; --background-modifier-border: #3d3d3d; --text-normal: #dadada; --text-muted: #a0a0a0; --interactive-accent: #7c5cff; --font-smallest: 11px; --font-ui-smaller: 12px; --font-semibold: 600; --shadow-s: 0 1px 4px rgba(0,0,0,.4); --shadow-l: 0 4px 16px rgba(0,0,0,.5); }
+#layer { position: fixed; inset: 0; pointer-events: none; overflow: hidden; font-family: system-ui, sans-serif; }
+${officeCss.replace(/^\.kh-backdrop-office.*$/gm, "")}
 </style>
 </head>
 <body>
 <canvas id="office"></canvas>
+<div id="layer"></div>
 <script>${js}</script>
 </body>
 </html>

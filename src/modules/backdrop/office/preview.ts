@@ -1,6 +1,7 @@
 import { OFFICE_LAYOUT, OfficeSim, type CharacterView, type OfficeSnapshot } from "../../../core/domain/office";
-import { attachCameraControls } from "./controls";
+import { attachInteractions } from "./interact";
 import { createOfficeRenderer, project } from "./renderer";
+import { setLightOverride, ToyState, type LightMode } from "./toys";
 
 /**
  * Standalone preview: runs the real sim and renderer on a scripted loop that repeats forever.
@@ -8,6 +9,10 @@ import { createOfficeRenderer, project } from "./renderer";
  * `?perf=1` times 120 frames and prints the average in the page title, `?dark=1` evening lighting, `?bright=0..1` evening light level, `?names=0` hides name tags.
  * `?zoom=3&cx=<base px>&cy=<base px>` sets the initial camera (base pixels of the room), and `?tile=x,y` centres the view on a tile.
  * `?match=1` starts a ping-pong match at table 0 right away (`?match=2` at table 1; add `&at=40` to see it in progress).
+ * Interactivity (26.1): hover outlines and tooltips and clicks work as in Obsidian; a worker click shows a popover (no terminal here).
+ * `?freeze=1` stops after the first frame (stills of toys mid-animation, with `&age=<ms>`). `?light=day|evening` sets the light switch; headless runs cannot hover, so `?hover=<css x>,<css y>` forces a hover there,
+ * `?clickat=<css x>,<css y>` clicks there and `?click=<prop type>` (arcade, vending, coffeeMachine, pingPong, lightSwitch, ...) or
+ * `?click=character` clicks the first drawn one, all right after the first frame.
  * Drag to pan, wheel to zoom, double-click to reset the view.
  */
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
@@ -85,12 +90,43 @@ function start(): void {
   const params = new URLSearchParams(location.search);
   const canvas = document.getElementById("office");
   if (!(canvas instanceof HTMLCanvasElement)) return;
+  const lightParam = params.get("light");
+  const light: LightMode | undefined = lightParam === "day" || lightParam === "evening" ? lightParam : undefined;
+  setLightOverride(light);
+  const toys = new ToyState();
+  /** A frozen preview keeps one clock, so repaints after a resize show the same moment of a toy animation. */
+  let frozenAt = 0;
+  const clock = (): number => (frozenAt > 0 ? frozenAt : performance.now());
   const renderer = createOfficeRenderer(canvas, {
     nameTags: params.get("names") !== "0",
     dark: params.get("dark") === "1",
     brightness: Number(params.get("bright") ?? 0.6),
+    light,
+  }, toys);
+  let lightNow = light;
+  let lastSnap: OfficeSnapshot = { boss: { pose: "type", papers: 0 }, chars: [], matches: [], tick: 0 };
+  const layer = document.getElementById("layer") ?? document.body;
+  const interactions = attachInteractions({
+    canvas,
+    renderer,
+    layer,
+    toys,
+    snapshot: () => lastSnap,
+    now: clock,
+    focusSession: (id) => {
+      console.log(`focus session ${id}`);
+      const p = renderer.find("worker");
+      interactions.popover.open({ anchor: { sx: ((p?.bounds.x0 ?? 0) + (p?.bounds.x1 ?? 0)) / 2, sy: p?.bounds.y0 ?? 0 }, title: "Focus terminal", lines: [`session ${id}`] });
+    },
+    startMatch: (table) => sim.startMatch(table),
+    dark: () => params.get("dark") === "1",
+    light: () => lightNow,
+    setLight: (mode) => {
+      lightNow = mode;
+      setLightOverride(mode);
+      renderer.setOptions({ light: mode });
+    },
   });
-  attachCameraControls(canvas, renderer);
   const zoom = Number(params.get("zoom"));
   const tile = (params.get("tile") ?? "").split(",").map(Number);
   const focus = tile.length === 2 && tile.every(Number.isFinite) ? project(tile[0] as number, tile[1] as number) : undefined;
@@ -118,6 +154,8 @@ function start(): void {
   const fit = (): void => {
     const dpr = window.devicePixelRatio || 1;
     renderer.resize(window.innerWidth * dpr, window.innerHeight * dpr);
+    // a resize clears the canvas: a frozen preview repaints right away
+    if (params.get("freeze") === "1" && lastSnap.tick > 0) renderer.draw(lastSnap, clock());
   };
   fit();
   window.addEventListener("resize", fit);
@@ -154,11 +192,35 @@ function start(): void {
     document.body.append(Object.assign(document.createElement("pre"), { id: "perf", textContent: res }));
   }
   const withDemo = (snap: OfficeSnapshot, now: number): OfficeSnapshot => (params.get("demo") === "1" ? { ...snap, chars: [...snap.chars, ...demoChars(now)] } : snap);
+  const xy = (key: string): [number, number] | undefined => {
+    const v = (params.get(key) ?? "").split(",").map(Number);
+    return v.length === 2 && v.every(Number.isFinite) ? [v[0] as number, v[1] as number] : undefined;
+  };
+  const hoverP = xy("hover"), clickP = xy("clickat"), clickT = params.get("click");
+  let frames = 0;
   const frame = (): void => {
     const now = performance.now();
     advance(now);
-    renderer.draw(withDemo(sim.snapshot(), now), now);
-    window.setTimeout(() => requestAnimationFrame(frame), 33);
+    lastSnap = withDemo(sim.snapshot(), now);
+    renderer.draw(lastSnap, now);
+    interactions.frame();
+    frames += 1;
+    if (frames === 1) {
+      if (params.get("freeze") === "1") frozenAt = performance.now();
+      if (hoverP) interactions.hoverAt(hoverP[0], hoverP[1]);
+      if (clickP) interactions.clickAt(clickP[0], clickP[1]);
+      if (clickT) {
+        const type = clickT === "character" ? lastSnap.chars.find((c) => c.role === "worker")?.role ?? "worker" : clickT;
+        interactions.activate(type);
+        // `?age=<ms>` rewinds the started animation (to see a toy mid-way in a still)
+        const age = Number(params.get("age") ?? 0);
+        const id = renderer.find(type)?.target.id;
+        if (age > 0 && id) toys.start(id, clock() - age);
+      }
+      // headless runs may never reach a second frame: redraw once so the outline and toy state show
+      renderer.draw(lastSnap, clock());
+    }
+    if (params.get("freeze") !== "1") window.setTimeout(() => requestAnimationFrame(frame), 33);
   };
   requestAnimationFrame(frame);
 }

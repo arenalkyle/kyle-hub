@@ -84,3 +84,14 @@ export function drawCrtScreen(g: G, a: Area, sx: number, sy: number, now: number
     }
   }
 }
+
+/** CRT with the static switched off: a flat, dim green screen. */
+export function drawCrtOff(g: G, a: Area, sx: number, sy: number, _now: number): void {
+  for (let j = 0; j < a.h; j++) {
+    for (let i = 0; i < a.w; i++) {
+      const p = areaPixel(a, sx, sy, i, j);
+      g.fillStyle = "#0c1f14";
+      g.fillRect(p.x, p.y, 1, 1);
+    }
+  }
+}

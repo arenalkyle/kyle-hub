@@ -1,9 +1,10 @@
 import type { BackdropService, Hub, SceneHandle } from "../../../core";
 import { normalizeFps } from "../../../core/domain/fps";
-import { OfficeSim } from "../../../core/domain/office";
+import { OfficeSim, type OfficeSnapshot } from "../../../core/domain/office";
 import { createOfficeBridge } from "./bridge";
-import { attachCameraControls } from "./controls";
+import { attachInteractions } from "./interact";
 import { CAMERA_VERSION, createOfficeRenderer, type Camera } from "./renderer";
+import { getLightOverride, setLightOverride, ToyState } from "./toys";
 
 export interface OfficeMountOptions {
   /** Read live: the backdrop's `office.nameTags` setting. */
@@ -11,6 +12,8 @@ export interface OfficeMountOptions {
   /** Read live: the backdrop's `office.brightness` setting, 0..1. */
   brightness(): number;
 }
+
+const emptySnapshot: OfficeSnapshot = { boss: { pose: "type", papers: 0 }, chars: [], matches: [], tick: 0 };
 
 /** What the Command Center can drive on the mounted office (26.1 wires `startMatch`, 26.2 feeds `setLedRate`). */
 export interface OfficeHandle extends SceneHandle {
@@ -51,15 +54,36 @@ const isDark = (): boolean => document.body.classList.contains("theme-dark");
 /** Canvas, frame loop and subscriptions; the event-to-sim mapping lives in bridge.ts. */
 export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions): OfficeHandle {
   const canvas = el.createEl("canvas", { cls: "kh-backdrop-office" });
+  const toys = new ToyState();
+  let lastSnap: OfficeSnapshot = emptySnapshot;
   const renderer = createOfficeRenderer(canvas, {
     nameTags: opts.nameTags(),
     dark: isDark(),
     brightness: opts.brightness(),
-  });
+    light: getLightOverride(),
+  }, toys);
   renderer.setCamera(loadCamera());
-  const detachControls = attachCameraControls(canvas, renderer, saveCamera);
   const sim = new OfficeSim({ dayKey });
   const sessions = hub.services.get("sessions");
+  const attention = hub.services.get("attention");
+  const interactions = attachInteractions({
+    canvas,
+    renderer,
+    layer: el,
+    toys,
+    snapshot: () => lastSnap,
+    now: () => performance.now(),
+    focusSession: (id) => void sessions?.focus(id),
+    startMatch: (table) => sim.startMatch(table),
+    ticketOf: (id) => attention?.list().find((a) => a.sessionId === id)?.ticketId,
+    dark: isDark,
+    light: getLightOverride,
+    setLight: (mode) => {
+      setLightOverride(mode);
+      renderer.setOptions({ light: mode });
+    },
+    onSettle: saveCamera,
+  });
   const bridge = createOfficeBridge(sim, (id) => sessions?.get(id));
   const backdrop: BackdropService | undefined = hub.services.get("backdrop");
 
@@ -77,7 +101,9 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
     if (now - last >= 1000 / fps - 2) {
       last = now;
       sim.tick(now);
-      renderer.draw(sim.snapshot(), now);
+      lastSnap = sim.snapshot();
+      renderer.draw(lastSnap, now);
+      interactions.frame();
     }
     raf = requestAnimationFrame(frame);
   };
@@ -138,7 +164,7 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
       disposed = true;
       sync();
       document.removeEventListener("visibilitychange", sync);
-      detachControls();
+      interactions.dispose();
       ro.disconnect();
       io.disconnect();
       theme.disconnect();

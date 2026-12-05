@@ -7,7 +7,7 @@ import { CHAIR_ART, LEATHER_SEAT_Z, SEAT_Z, type ChairKind } from "./art/chairge
 import { BOSS_DESK_Z } from "./art/bossgen";
 import { placeholderArt } from "./art/placeholder";
 import { loungeSeatLayers, propArt } from "./art/propgen";
-import { drawArcadeScreen, drawCrtScreen, drawRally } from "./animated";
+import { drawArcadeScreen, drawCrtScreen, drawCrtOff, drawRally } from "./animated";
 import { placeTags, type TagBox } from "./tags";
 import { drawList, footprint, pointFootprint, type DepthEntry, type DrawStep, type Footprint } from "./depth";
 import { nameTagRows, TAG_PAL } from "./art/font";
@@ -18,7 +18,9 @@ import {
 } from "./art/tiles";
 import { FLOOR_DARKEST, FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
 import { BUBBLE_ROWS, PADDLE_FWD_ROWS, PADDLE_UP_ROWS, PAPER_HELD_ROWS } from "./bubble";
-import { bake, sprite, type Palette, type Sprite } from "./pixel";
+import { bake, colourWord, sprite, type Palette, type Sprite } from "./pixel";
+import { outlineSprite, pickRect, targetBounds, type HitRect, type HitTarget } from "./hit";
+import { eveningOn, POUR_MS, rustleOffset, RUSTLE_MS, SNACK_MS, ToyState, type LightMode } from "./toys";
 import { characterSprite, poseFor, type View } from "./sprites";
 
 export interface RendererOptions {
@@ -26,6 +28,15 @@ export interface RendererOptions {
   dark: boolean;
   /** Evening light level, 0 (dim) to 1 (no tint). Only applies with `dark`. */
   brightness: number;
+  /** Light-switch override of the theme (toys.ts); undefined follows `dark`. */
+  light?: LightMode | undefined;
+}
+
+/** What a pointer over the canvas hit: the sprite and its target. */
+export interface Picked {
+  target: HitTarget;
+  /** Bounding box of all the target's drawn sprites, base pixels. */
+  bounds: { x0: number; y0: number; x1: number; y1: number };
 }
 
 /** View centre in base (room) pixels and the pixel scale; `zoom: 0` means "auto" (the room is at least as wide as the canvas). */
@@ -47,6 +58,14 @@ export interface OfficeRenderer {
   /** Server LED blink-rate multiplier (1 = normal; 26.2 feeds CPU load here). Default 0.6, a calm blink. */
   setLedRate(rate: number): void;
   setCamera(next: Partial<Camera>): void;
+  /** The front-most interactive sprite under canvas pixel (px, py) in the last drawn frame (alpha mask, depth order). */
+  pick(px: number, py: number): Picked | undefined;
+  /** First drawn target of a prop type (preview and tests). */
+  find(type: string): Picked | undefined;
+  /** Highlights a target's sprites with an accent outline (undefined clears it). */
+  setHover(id: string | undefined): void;
+  /** Base (room) pixels to CSS px relative to the canvas's top-left. */
+  toCss(sx: number, sy: number): { x: number; y: number };
 }
 
 const MARGIN = 24;
@@ -110,8 +129,16 @@ function furnitureSprite(name: string): { s: Sprite; art: SpriteArt } {
   return { s: cachedSprite(`f_${name}`, art.rows, art.pal ?? FURN_PAL), art };
 }
 
+/** While a frame's draw list runs, every sprite drawn is recorded here in draw order (for hit-testing); null elsewhere (baked layer, tags). */
+let sink: { rects: HitRect[]; target: HitTarget | undefined } | null = null;
+const record = (s: Sprite, x: number, y: number, flip: boolean): void => {
+  if (sink) sink.rects.push({ target: sink.target, sprite: s, x, y, flip });
+};
+
 function drawArt(g: CanvasRenderingContext2D, s: Sprite, art: SpriteArt, sx: number, sy: number, flip = false): void {
-  g.drawImage(bake(s, flip), Math.round(sx - (flip ? s.w - art.ax : art.ax)), Math.round(sy - art.ay));
+  const x = Math.round(sx - (flip ? s.w - art.ax : art.ax)), y = Math.round(sy - art.ay);
+  g.drawImage(bake(s, flip), x, y);
+  record(s, x, y, flip);
 }
 
 /** Draws a prop so that its footprint-centre pixel lands on the projected point (sx, sy). */
@@ -122,6 +149,7 @@ function drawProp(g: CanvasRenderingContext2D, name: string, sx: number, sy: num
 
 function drawSprite(g: CanvasRenderingContext2D, s: Sprite, x: number, y: number, flip = false): void {
   g.drawImage(bake(s, flip), Math.round(x), Math.round(y));
+  record(s, Math.round(x), Math.round(y), flip);
 }
 
 /** Per-frame draw context. */
@@ -133,6 +161,9 @@ interface Ctx {
   seated: ReadonlySet<number>;
   /** Blink-rate multiplier for server LEDs (25.2 feeds activity here). */
   ledRate: number;
+  toys: ToyState;
+  /** Evening lighting is on (theme or light switch). */
+  evening: boolean;
 }
 
 type G = CanvasRenderingContext2D;
@@ -225,6 +256,56 @@ function seatDefs(): SeatDef[] {
   return out;
 }
 
+/** The light switch: a wall plate east of the door (a back-wall tile with no furniture, window or poster). */
+export const LIGHT_SWITCH = { x: 32, y: 0 } as const;
+const SWITCH_PAL = { o: OUTLINE, w: "#e8e2d0", s: "#bdb6a2", g: "#6fbf73", r: "#b8574a" };
+const SWITCH_OFF = cachedSprite("switchOff", ["ooooooo", "owwwwwo", "owwswwo", "owwrwwo", "owwrwwo", "owwwwwo", "owwwwwo", "ooooooo"], SWITCH_PAL);
+const SWITCH_ON = cachedSprite("switchOn", ["ooooooo", "owwwwwo", "owwgwwo", "owwgwwo", "owwswwo", "owwwwwo", "owwwwwo", "ooooooo"], SWITCH_PAL);
+/** A desk lamp: a 5x7 shade on an arm, at the desk's far right corner. */
+const LAMP_PAL = { o: OUTLINE, g: "#8b8f98", y: "#ffe27a", s: "#5a5e68" };
+const LAMP_OFF = cachedSprite("lampOff", ["..ggg", ".gggo", "..soo", "..so.", "..so.", ".sso.", ".ooo."], LAMP_PAL);
+const LAMP_ON = cachedSprite("lampOn", ["..yyy", ".yyyo", "..soo", "..so.", "..so.", ".sso.", ".ooo."], LAMP_PAL);
+const LAMP_DX = 8, LAMP_DY = -17;
+
+const PROP_LABEL: Partial<Record<string, string>> = {
+  plant: "Plant", bookshelf: "Bookshelf", server: "Server rack", whiteboard: "Whiteboard", corkBoard: "Cork board", tv: "TV",
+  arcade: "Arcade cabinet", pingPong: "Ping-pong table", vending: "Vending machine", coffeeMachine: "Coffee machine", fridge: "Fridge",
+  cooler: "Water cooler", crt: "CRT monitor", foosball: "Foosball table", bossDesk: "Boss's desk", desk: "Desk lamp", lightSwitch: "Light switch",
+  reception: "Reception",
+};
+/** Hover/click target of a prop kind, or undefined when the kind is only scenery (it still occludes what is behind it). */
+function propTarget(kind: string, id: string, extra?: { table: number }): HitTarget | undefined {
+  const label = PROP_LABEL[kind];
+  return label ? { kind: "prop", id, label, type: kind, ...extra } : undefined;
+}
+
+/** A snack dropping out of the vending machine into the tray slot (progress 0..1). */
+function drawSnack(g: G, sx: number, sy: number, p: number | undefined): void {
+  if (p === undefined) return;
+  const fall = Math.min(1, p * 1.5);
+  const y = sy - 30 + Math.round(26 * fall * fall) - (p > 0.7 ? Math.round(1.5 * Math.sin((p - 0.7) * 12)) : 0);
+  g.fillStyle = "#3a2a1a";
+  g.fillRect(sx - 19, y - 1, 6, 5);
+  g.fillStyle = "#e0a63a";
+  g.fillRect(sx - 18, y, 4, 3);
+}
+
+/** A cup filling under the coffee spout, with a stream and rising steam. */
+function drawPour(g: G, sx: number, sy: number, p: number | undefined): void {
+  if (p === undefined) return;
+  g.fillStyle = "#f2efe6";
+  g.fillRect(sx - 5, sy - 15, 5, 5);
+  g.fillStyle = "#5a3820";
+  if (p < 0.65) g.fillRect(sx - 3, sy - 21, 1, 6);
+  g.fillRect(sx - 4, sy - 14, 3, Math.min(3, Math.ceil(p * 4)));
+  if (p > 0.5) {
+    g.fillStyle = "rgba(255,255,255,0.6)";
+    const t = (p - 0.5) * 2;
+    g.fillRect(sx - 4 + (Math.round(t * 6) % 2), sy - 18 - Math.round(t * 5), 1, 2);
+    g.fillRect(sx - 1 - (Math.round(t * 6) % 2), sy - 20 - Math.round(t * 6), 1, 2);
+  }
+}
+
 /**
  * Every static prop entry, built once from the layout. Frame-dependent art (screens, LEDs) is resolved inside
  * `draw` from the context, so this list never changes. Depth order is kept (props sort with characters),
@@ -233,8 +314,8 @@ function seatDefs(): SeatDef[] {
 export function buildPropEntries(): Entry[] {
   const out: Entry[] = [];
   const L = OFFICE_LAYOUT;
-  const add = (id: string, fp: Footprint, sx: number, sy: number, draw: Step["draw"]): void => {
-    out.push({ fp, pri: 0, sx, sy, steps: [{ id, draw }] });
+  const add = (id: string, fp: Footprint, sx: number, sy: number, draw: Step["draw"], target?: HitTarget): void => {
+    out.push({ fp, pri: 0, sx, sy, steps: [{ id, draw, ...(target ? { target } : {}) }] });
   };
   for (const p of L.placements) {
     if (NO_ENTRY.has(p.kind)) continue;
@@ -245,7 +326,7 @@ export function buildPropEntries(): Entry[] {
         const id = `${p.kind}@${x},${y}`;
         switch (p.kind) {
           case "plant": case "bookshelf": case "filing": case "cooler":
-            add(id, fp, sx, sy, (g) => drawProp(g, p.kind, sx, sy));
+            add(id, fp, sx, sy, (g, c) => drawProp(g, p.kind, sx + (p.kind === "plant" ? rustleOffset(c.toys.progress(id, c.now, RUSTLE_MS)) : 0), sy), propTarget(p.kind, id));
             break;
           case "standingDesk":
             add(id, fp, sx, sy, (g, c) => {
@@ -264,31 +345,39 @@ export function buildPropEntries(): Entry[] {
     const leds = ph.art.points?.leds;
     const screen = ph.art.areas?.screen;
     const table = p.kind === "pingPong" ? L.pingPong.findIndex((t) => t.table.x === p.x && t.table.y === p.y) : -1;
-    add(`${p.kind}@${p.x},${p.y}`, footprint(p.x, p.y, p.w, p.h), sx, sy, (g, c) => {
+    const pid = `${p.kind}@${p.x},${p.y}`;
+    add(pid, footprint(p.x, p.y, p.w, p.h), sx, sy, (g, c) => {
       drawArt(g, ph.s, ph.art, sx, sy);
       if (leds) drawLeds(g, leds, sx, sy, c.now, c.ledRate);
       if (screen && p.kind === "arcade") drawArcadeScreen(g, screen, sx, sy, c.now);
-      else if (screen && p.kind === "crt") drawCrtScreen(g, screen, sx, sy, c.now);
+      else if (screen && p.kind === "crt") (c.toys.crtStatic(pid) ? drawCrtScreen : drawCrtOff)(g, screen, sx, sy, c.now);
+      if (p.kind === "vending") drawSnack(g, sx, sy, c.toys.progress(pid, c.now, SNACK_MS));
+      else if (p.kind === "coffeeMachine") drawPour(g, sx, sy, c.toys.progress(pid, c.now, POUR_MS));
       if (table >= 0) {
         const m = c.snap.matches.find((q) => q.table === table);
         if (m) drawRally(g, m, p, c.now, project);
       }
-    });
+    }, propTarget(p.kind, pid, table >= 0 ? { table } : undefined));
   }
   for (const d of L.desks) {
     const p = project(d.desk.x + 1, d.desk.y + 0.5);
     const base = `${d.facing === "SW" ? "deskSW" : "desk"}${d.index % DESK_VARIANTS}`;
-    add(`desk@${d.desk.x},${d.desk.y}`, footprint(d.desk.x, d.desk.y, 2, 1), p.sx, p.sy, (g, c) => {
+    const did = `desk@${d.desk.x},${d.desk.y}`;
+    add(did, footprint(d.desk.x, d.desk.y, 2, 1), p.sx, p.sy, (g, c) => {
       const state = c.seated.has(seatKey(d.seat.x, d.seat.y)) ? (c.flickerA ? "a" : "b") : "off";
       drawProp(g, `${base}_${state}`, p.sx, p.sy);
-    });
+      drawSprite(g, c.toys.lampOn(did) ? LAMP_ON : LAMP_OFF, p.sx + LAMP_DX, p.sy + LAMP_DY);
+    }, propTarget("desk", did));
   }
   const bd = L.bossDesk;
   const boss = project(bd.x + bd.w / 2, bd.y + bd.h / 2);
   add("bossDesk", footprint(bd.x, bd.y, bd.w, bd.h), boss.sx, boss.sy, (g, c) => {
     drawProp(g, c.snap.boss.pose === "receive" || c.flickerA ? "bossDesk_a" : "bossDesk_b", boss.sx, boss.sy);
     if (c.snap.boss.papers > 0) drawProp(g, `papers_${Math.min(c.snap.boss.papers, 12)}`, boss.sx, boss.sy, false, BOSS_PAPER_DY);
-  });
+  }, propTarget("bossDesk", "bossDesk"));
+  // light switch on the back wall, two tiles east of the door
+  const sw = project(LIGHT_SWITCH.x + 0.5, LIGHT_SWITCH.y);
+  add("lightSwitch", footprint(LIGHT_SWITCH.x, LIGHT_SWITCH.y), sw.sx, sw.sy, (g, c) => drawSprite(g, c.evening ? SWITCH_ON : SWITCH_OFF, sw.sx - 3, sw.sy - 2 - 24), propTarget("lightSwitch", "lightSwitch"));
   // the return of the L: two tiles west of the desk's south end (inside the sealed area)
   const ret = project(bd.x - 1, bd.y + bd.h - 0.5);
   add("bossReturn", footprint(bd.x - 2, bd.y + bd.h - 1, 2, 1), ret.sx, ret.sy, (g) => drawProp(g, "bossReturn", ret.sx, ret.sy));
@@ -304,6 +393,26 @@ const PADDLE_HAND = {
   intern: [{ col: 11, row: 9 }, { col: 11, row: 13 }],
 } as const;
 
+/** Short state text for the tooltip. */
+export function characterState(c: Pick<CharacterView, "pose" | "bubble" | "carrying">): string {
+  if (c.bubble === "!") return "needs input";
+  switch (c.pose) {
+    case "sit-type": return "working";
+    case "sit-idle": case "stand": return "idle";
+    case "play": return "playing ping-pong";
+    case "drink": return "having a drink";
+    case "hand-over": return "handing in a paper";
+    default: return c.carrying ? "delivering a paper" : "walking";
+  }
+}
+
+/** Hover/click target of a character: workers focus their own terminal tile, interns their parent's, visitors nothing. */
+export function characterTarget(c: CharacterView): HitTarget {
+  const type = c.visitor ? "visitor" : c.role;
+  const ref = c.visitor ? undefined : c.role === "intern" ? c.parentId : c.id;
+  return { kind: "character", id: c.key, label: c.visitor ? "Visitor" : c.name, type, detail: characterState(c), ...(ref ? { ref } : {}) };
+}
+
 function charStep(c: CharacterView, lift: number): { step: Step; fp: Footprint; sx: number; sy: number } {
   const { sx, sy } = project(c.x, c.y);
   const { view, flip } = poseFor(c.dir, c.pose);
@@ -315,6 +424,7 @@ function charStep(c: CharacterView, lift: number): { step: Step; fp: Footprint; 
     sx, sy, fp: pointFootprint(c.x, c.y),
     step: {
       id: `char:${c.id}`,
+      target: characterTarget(c),
       draw: (g) => {
         drawSprite(g, s, x, y, flip);
         if (c.carrying && c.pose === "walk") drawSprite(g, PAPER_HELD, sx + (flip ? -9 : 5), sy - 12 + bob, flip);
@@ -374,7 +484,7 @@ export function seatAndCharEntries(seats: readonly SeatDef[], snap: OfficeSnapsh
       // the boss is not a snapshot character: synthesise one for the grouped draw
       const bossPose = snap.boss.pose === "receive" ? "hand-over" : "sit-type";
       const bs = characterSprite("boss", BOSS_LOOK, "SE" satisfies View, bossPose, Math.floor(now / 250));
-      steps.push({ id: "char:boss", draw: (g) => drawSprite(g, bs, seat.sx - Math.floor(bs.w / 2), seat.sy - bs.h + 2 - seat.lift - SEAT_LIFT) });
+      steps.push({ id: "char:boss", target: { kind: "character", id: "boss", label: "Boss", type: "boss", detail: snap.boss.pose === "receive" ? "taking a paper" : "working" }, draw: (g) => drawSprite(g, bs, seat.sx - Math.floor(bs.w / 2), seat.sy - bs.h + 2 - seat.lift - SEAT_LIFT) });
     } else {
       who = occupant.get(seatKey(seat.x, seat.y));
       if (who) {
@@ -564,6 +674,8 @@ const SERVER_TILES = OFFICE_LAYOUT.furniture.filter((f) => f.kind === "server");
 function drawGlows(g: CanvasRenderingContext2D, c: Ctx, inView: (sx: number, sy: number) => boolean): void {
   g.globalCompositeOperation = "lighter";
   for (const d of OFFICE_LAYOUT.desks) {
+    const lamp = project(d.desk.x + 1, d.desk.y + 0.5);
+    if (c.toys.lampOn(`desk@${d.desk.x},${d.desk.y}`) && inView(lamp.sx, lamp.sy)) spot(g, lamp.sx + LAMP_DX + 2, lamp.sy + LAMP_DY + 2, 22, "rgba(255,214,120,0.5)");
     if (!c.seated.has(seatKey(d.seat.x, d.seat.y))) continue;
     const p = project(d.desk.x + 1, d.desk.y + 0.22);
     if (inView(p.sx, p.sy)) spot(g, p.sx, p.sy - 32, 16, "rgba(70,150,210,0.45)");
@@ -580,7 +692,7 @@ function drawGlows(g: CanvasRenderingContext2D, c: Ctx, inView: (sx: number, sy:
   g.globalCompositeOperation = "source-over";
 }
 
-export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: RendererOptions): OfficeRenderer {
+export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: RendererOptions, toys: ToyState = new ToyState()): OfficeRenderer {
   const g = canvas.getContext("2d");
   if (!g) throw new Error("office renderer: 2d context unavailable");
   const opts: RendererOptions = { ...initial };
@@ -590,6 +702,33 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
   let pools: { brightness: number; canvas: HTMLCanvasElement } | undefined;
   const props = buildPropEntries();
   const seats = seatDefs();
+  /** Sprites of the last frame, back to front (for picking). */
+  let hits: HitRect[] = [];
+  let hoverId: string | undefined;
+  let accent: { at: number; word: number } | undefined;
+  const outlines = new WeakMap<Sprite, { word: number; out: Sprite }>();
+  const accentWord = (now: number): number => {
+    if (accent && now - accent.at < 1000) return accent.word;
+    let hex = "#7c5cff";
+    try {
+      const css = getComputedStyle(canvas).getPropertyValue("--interactive-accent").trim();
+      const probe = document.createElement("canvas").getContext("2d");
+      if (probe && css) {
+        probe.fillStyle = "#000000";
+        probe.fillStyle = css;
+        if (/^#[0-9a-f]{6}$/i.test(String(probe.fillStyle))) hex = String(probe.fillStyle);
+      }
+    } catch {
+      // keep the fallback accent
+    }
+    accent = { at: now, word: colourWord(hex) };
+    return accent.word;
+  };
+  const toBase = (px: number, py: number): { bx: number; by: number } => {
+    const scale = scaleNow();
+    const { ox, oy } = origin(scale);
+    return { bx: (px - ox) / scale, by: (py - oy) / scale };
+  };
 
   /** Smallest scale at which the whole room fits the canvas. */
   const wholeRoom = (): number => Math.min(canvas.width / ROOM_W, canvas.height / ROOM_H);
@@ -642,10 +781,33 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
 
       const seated = new Set<number>();
       for (const c of snap.chars) if (c.pose === "sit-type") seated.add(seatKey(c.x, c.y));
-      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated, ledRate };
-      for (const st of buildDrawList(props, seats, snap, now, inView)) st.draw(g, ctx);
+      const evening = eveningOn(opts.dark, opts.light);
+      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated, ledRate, toys, evening };
+      const rects: HitRect[] = [];
+      sink = { rects, target: undefined };
+      try {
+        for (const st of buildDrawList(props, seats, snap, now, inView)) {
+          sink.target = st.target;
+          st.draw(g, ctx);
+        }
+      } finally {
+        sink = null;
+      }
+      hits = rects;
+      if (hoverId !== undefined) {
+        const word = accentWord(now);
+        for (const r of rects) {
+          if (r.target?.id !== hoverId) continue;
+          let o = outlines.get(r.sprite);
+          if (!o || o.word !== word) {
+            o = { word, out: outlineSprite(r.sprite, word) };
+            outlines.set(r.sprite, o);
+          }
+          g.drawImage(bake(o.out, r.flip), r.x - 1, r.y - 1);
+        }
+      }
 
-      if (opts.dark) {
+      if (evening) {
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.globalCompositeOperation = "multiply";
         g.fillStyle = eveningTint(opts.brightness);
@@ -723,6 +885,26 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
     },
     setLedRate(rate) {
       if (Number.isFinite(rate)) ledRate = Math.min(8, Math.max(0.1, rate));
+    },
+    pick(px, py) {
+      const { bx, by } = toBase(px, py);
+      const r = pickRect(hits, bx, by);
+      const bounds = r?.target ? targetBounds(hits, r.target.id) : undefined;
+      return r?.target && bounds ? { target: r.target, bounds } : undefined;
+    },
+    find(type) {
+      const r = hits.find((q) => q.target?.type === type);
+      const bounds = r?.target ? targetBounds(hits, r.target.id) : undefined;
+      return r?.target && bounds ? { target: r.target, bounds } : undefined;
+    },
+    setHover(id) {
+      hoverId = id;
+    },
+    toCss(sx, sy) {
+      const scale = scaleNow();
+      const { ox, oy } = origin(scale);
+      const k = canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1;
+      return { x: (ox + sx * scale) / k, y: (oy + sy * scale) / k };
     },
     setCamera(next) {
       if (typeof next.cx === "number" && Number.isFinite(next.cx)) cam.cx = next.cx;

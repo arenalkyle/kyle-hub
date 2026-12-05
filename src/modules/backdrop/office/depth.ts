@@ -1,6 +1,7 @@
 // Iso depth ordering over footprints (pure: no canvas, so it is unit-tested).
 // A draws before B when A lies entirely behind B along x or y. Items that are not ordered by that rule
 // (or that would form a cycle) fall back to the old centre key `x + y`.
+import type { HitTarget } from "./hit";
 
 /** Floor footprint in tile units. */
 export interface Footprint {
@@ -79,6 +80,8 @@ export function depthSort<T extends DepthItem>(items: readonly T[]): T[] {
 export interface DrawStep<G, C> {
   id: string;
   draw(g: G, c: C): void;
+  /** What a pointer over this step's sprites interacts with. Steps without one still occlude (hit-testing). */
+  target?: HitTarget;
 }
 
 export interface DepthEntry<G, C> extends DepthItem {

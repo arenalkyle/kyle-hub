@@ -50,6 +50,8 @@ export interface CharacterView {
   bubble?: "!" | undefined;
   /** A ping-pong visitor (not a session): drawn without a name tag. */
   visitor?: boolean;
+  /** Interns: the parent session's id (the one whose terminal tile a click focuses). */
+  parentId?: string;
 }
 
 /** A ping-pong match in progress (both players at the table); the renderer draws the rally from it. */
@@ -298,6 +300,7 @@ export class OfficeSim {
       carrying: c.carrying,
       bubble: c.bubble,
       ...(c.visitor ? { visitor: true } : {}),
+      ...(c.parentId ? { parentId: c.parentId } : {}),
     }));
     chars.sort((a, b) => a.x + a.y - (b.x + b.y) || a.x - b.x);
     return {

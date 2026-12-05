@@ -667,6 +667,18 @@
 .kh-brain-host.kh-brain-host-backdrop { position: absolute; inset: 0; z-index: 0; }
 .kh-backdrop-office { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
 .kh-backdrop-office.is-dragging { cursor: grabbing; }
+.kh-backdrop-office.is-hover:not(.is-dragging) { cursor: pointer; }
+/* office tooltip chip and popover (26.1): live inside the backdrop host, above the canvas */
+.kh-backdrop-tip { position: absolute; z-index: 4; pointer-events: none; width: max-content; max-width: 260px; padding: 3px 8px; border-radius: 6px; font-size: var(--font-smallest); color: var(--text-normal); background: color-mix(in srgb, var(--background-secondary) 92%, transparent); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-s); }
+.kh-backdrop-tip-title { font-weight: var(--font-semibold); }
+.kh-backdrop-tip-sub { color: var(--text-muted); }
+.kh-backdrop-popover { position: absolute; z-index: 5; width: max-content; min-width: 140px; max-width: 280px; padding: 8px 12px; border-radius: 8px; font-size: var(--font-ui-smaller); color: var(--text-normal); background: var(--background-secondary); border: 1px solid var(--background-modifier-border); box-shadow: var(--shadow-l); pointer-events: auto; }
+.kh-backdrop-popover::after { content: ""; position: absolute; left: var(--kh-backdrop-arrow-x, 50%); width: 8px; height: 8px; margin-left: -4px; background: var(--background-secondary); border: 1px solid var(--background-modifier-border); transform: rotate(45deg); }
+.kh-backdrop-popover[data-side="above"]::after { bottom: -5px; border-top: 0; border-left: 0; }
+.kh-backdrop-popover[data-side="below"]::after { top: -5px; border-bottom: 0; border-right: 0; }
+.kh-backdrop-popover-title { font-weight: var(--font-semibold); margin-bottom: 2px; }
+.kh-backdrop-popover-line { color: var(--text-muted); }
+.kh-backdrop-popover-body:empty { display: none; }
 .kh-command-center-scroll { position: absolute; inset: 0; z-index: 1; overflow-y: auto; padding: 16px 24px; pointer-events: none; container-type: inline-size; }
 .kh-command-center-scroll .kh-command-center-card,
 .kh-command-center-scroll .kh-command-center-tile { pointer-events: auto; background: color-mix(in srgb, var(--background-secondary) 72%, transparent); backdrop-filter: blur(4px); }

@@ -21,3 +21,13 @@ The Command Center draws the 3D brain (`brainView`) full-view behind its cards. 
 - Three new bus events; the hook already reports `SessionStart`, `SessionEnd` and `Stop`, so no hook change.
 - A session that started before Obsidian loaded is seeded straight into a seat (no walk-in), and its first visible paper is on its next context end.
 - Rejected: three.js for the office (heavier, WebGL fails in some setups the office should survive), PNG sprite sheets (needs asset loading beside the single `main.js`), one character per turn (a paper every turn is noise).
+
+## Amendment (2026-12-05, Phase 26.1): the office is interactive
+
+The last decision bullet ("decorative, `pointer-events: none`") no longer holds for the Office. The canvas already took drag and wheel, and 26.1 adds hover and click.
+
+- **Coexistence with the Command Center.** The canvas sits in the backdrop host (z-index 0). The scroll layer above it stays `pointer-events: none` except for the cards, tiles and HUD chips (`auto`), so those stay on top and clickable; every other pixel reaches the canvas. The office tooltip chip and popover (`kh-backdrop-tip`, `kh-backdrop-popover`) live inside the host, so a HUD chip or card covers them where they overlap.
+- **Clicks vs. drags.** A press that moves under 5 CSS px is a click; more is a pan (a pan also closes a popover). Hover outlines the sprite's alpha mask; hit-testing walks the sprites drawn in the last frame, front-most opaque pixel first.
+- **Cross-module.** A worker click calls the existing `sessions.focus(id)` through `hub.services.get("sessions")` (interns focus their parent's session); the backdrop still imports only `core`. The sim (`core/domain/office`) stays pure; the only change there is `CharacterView.parentId`.
+- **Light switch.** The wall switch overrides the theme for the office only and wins until Obsidian restarts: it is held in module memory (survives remounts and theme changes), never persisted.
+- The brain scene is unchanged.

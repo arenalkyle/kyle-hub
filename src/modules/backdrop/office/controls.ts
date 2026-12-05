@@ -1,7 +1,16 @@
+import { startPress, type Press } from "./press";
 import { ROOM_H, ROOM_W, type Camera, type OfficeRenderer } from "./renderer";
 
+/** Pointer callbacks; positions are CSS px relative to the canvas's top-left. */
+export interface CanvasPointer {
+  /** A press that moved less than 5 CSS px. */
+  onClick?(x: number, y: number): void;
+  /** Pointer over the canvas with no button down; undefined when it leaves (or a pan starts). */
+  onHover?(pos: { x: number; y: number } | undefined): void;
+}
+
 /**
- * Drag to pan, wheel to zoom, double-click to reset. Pointer positions are scaled by the
+ * Drag to pan (a press moving under 5 CSS px is a click instead), wheel to zoom, double-click to reset. Pointer positions are scaled by the
  * canvas's backing-store ratio, so a drag moves the room exactly under the cursor.
  * `onSettle` fires after a drag or zoom ends (for persisting the camera).
  */
@@ -9,19 +18,32 @@ export function attachCameraControls(
   canvas: HTMLCanvasElement,
   renderer: OfficeRenderer,
   onSettle: (cam: Camera) => void = () => undefined,
+  pointer: CanvasPointer = {},
 ): () => void {
   const ratio = (): number => (canvas.clientWidth > 0 ? canvas.width / canvas.clientWidth : 1);
-  let drag: { id: number; x: number; y: number } | undefined;
+  let drag: { id: number; x: number; y: number; press: Press } | undefined;
+  const local = (e: PointerEvent): { x: number; y: number } => {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+  };
 
   const down = (e: PointerEvent): void => {
     if (e.button !== 0) return;
-    drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, press: startPress(e.clientX, e.clientY) };
     canvas.setPointerCapture(e.pointerId);
-    canvas.classList.add("is-dragging");
     e.preventDefault();
   };
   const move = (e: PointerEvent): void => {
-    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag) {
+      pointer.onHover?.(local(e));
+      return;
+    }
+    if (e.pointerId !== drag.id) return;
+    if (!drag.press.dragging) {
+      if (!drag.press.move(e.clientX, e.clientY)) return;
+      canvas.classList.add("is-dragging");
+      pointer.onHover?.(undefined);
+    }
     const r = ratio();
     renderer.panBy((e.clientX - drag.x) * r, (e.clientY - drag.y) * r);
     drag.x = e.clientX;
@@ -29,10 +51,15 @@ export function attachCameraControls(
   };
   const up = (e: PointerEvent): void => {
     if (!drag || e.pointerId !== drag.id) return;
+    const wasDrag = drag.press.dragging;
     drag = undefined;
     canvas.classList.remove("is-dragging");
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
-    onSettle(renderer.camera());
+    if (wasDrag) onSettle(renderer.camera());
+    else if (e.type === "pointerup") pointer.onClick?.(local(e).x, local(e).y);
+  };
+  const leave = (): void => {
+    if (!drag) pointer.onHover?.(undefined);
   };
   let wheelAcc = 0;
   const wheel = (e: WheelEvent): void => {
@@ -55,6 +82,7 @@ export function attachCameraControls(
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", up);
   canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("wheel", wheel, { passive: false });
   canvas.addEventListener("dblclick", reset);
   return () => {
@@ -62,6 +90,7 @@ export function attachCameraControls(
     canvas.removeEventListener("pointermove", move);
     canvas.removeEventListener("pointerup", up);
     canvas.removeEventListener("pointercancel", up);
+    canvas.removeEventListener("pointerleave", leave);
     canvas.removeEventListener("wheel", wheel);
     canvas.removeEventListener("dblclick", reset);
   };

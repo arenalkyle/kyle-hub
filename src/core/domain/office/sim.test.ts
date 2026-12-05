@@ -304,6 +304,15 @@ describe("OfficeSim context end", () => {
 });
 
 describe("OfficeSim interns", () => {
+  it("exposes the parent session id in the snapshot (a click focuses the parent's tile)", () => {
+    const h = harness();
+    h.sim.contextStarted({ id: "a", name: "A", seeded: true });
+    h.sim.subagentStarted({ id: "s1", parentId: "a", name: "S" });
+    h.tick(0.1);
+    expect(one(h.sim, "s1").parentId).toBe("a");
+    expect(one(h.sim, "a").parentId).toBeUndefined();
+  });
+
   it("sits on the parent's stool and hands over without counting", () => {
     const h = harness();
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
