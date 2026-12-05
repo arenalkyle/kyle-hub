@@ -12,6 +12,14 @@ export interface OfficeMountOptions {
   brightness(): number;
 }
 
+/** What the Command Center can drive on the mounted office (26.1 wires `startMatch`, 26.2 feeds `setLedRate`). */
+export interface OfficeHandle extends SceneHandle {
+  /** Starts a ping-pong match now (two idle workers, else two visitors); false when the table is busy. */
+  startMatch(table?: number): boolean;
+  /** Server LED blink-rate multiplier (1 = normal, default calm 0.6). */
+  setLedRate(rate: number): void;
+}
+
 /** The camera is per machine, not synced with the vault. */
 const CAMERA_KEY = "kyle-hub:office-camera";
 function loadCamera(): Partial<Camera> {
@@ -41,7 +49,7 @@ const dayKey = (): string => {
 const isDark = (): boolean => document.body.classList.contains("theme-dark");
 
 /** Canvas, frame loop and subscriptions; the event-to-sim mapping lives in bridge.ts. */
-export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions): SceneHandle {
+export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions): OfficeHandle {
   const canvas = el.createEl("canvas", { cls: "kh-backdrop-office" });
   const renderer = createOfficeRenderer(canvas, {
     nameTags: opts.nameTags(),
@@ -124,6 +132,8 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
   sync();
 
   return {
+    startMatch: (table) => sim.startMatch(table),
+    setLedRate: (rate) => renderer.setLedRate(rate),
     dispose(): void {
       disposed = true;
       sync();

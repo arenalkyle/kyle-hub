@@ -7,6 +7,7 @@ import { createOfficeRenderer, project } from "./renderer";
  * Query flags: `?load=48` seeds that many characters (half workers, half interns) instead of the script,
  * `?perf=1` times 120 frames and prints the average in the page title, `?dark=1` evening lighting, `?bright=0..1` evening light level, `?names=0` hides name tags.
  * `?zoom=3&cx=<base px>&cy=<base px>` sets the initial camera (base pixels of the room), and `?tile=x,y` centres the view on a tile.
+ * `?match=1` starts a ping-pong match at table 0 right away (`?match=2` at table 1; add `&at=40` to see it in progress).
  * Drag to pan, wheel to zoom, double-click to reset the view.
  */
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
@@ -22,8 +23,8 @@ function demoChars(now: number): CharacterView[] {
   };
   OFFICE_LAYOUT.pingPong.forEach((p, i) => {
     const y = p.table.y + 1.5;
-    mk(`pa${i}`, "worker", p.table.x - 0.5, y, "SE", "play", i + 2);
-    mk(`pb${i}`, i === 0 ? "intern" : "worker", p.table.x + p.table.w + 0.5, y, "NW", "play", i + 5);
+    mk(`pa${i}`, "worker", p.table.x - 0.5, y, p.players[0].dir, "play", i + 2);
+    mk(`pb${i}`, i === 0 ? "intern" : "worker", p.table.x + p.table.w + 0.5, y, p.players[1].dir, "play", i + 5);
   });
   const c = OFFICE_LAYOUT.pois.find((q) => q.kind === "coffee");
   if (c) {
@@ -112,6 +113,8 @@ function start(): void {
       sim.subagentStarted({ id, parentId: `l${i - 1}`, name: "scout" });
     }
   }
+  const matchAt = Number(params.get("match") ?? 0);
+  if (matchAt > 0) sim.startMatch(matchAt - 1);
   const fit = (): void => {
     const dpr = window.devicePixelRatio || 1;
     renderer.resize(window.innerWidth * dpr, window.innerHeight * dpr);

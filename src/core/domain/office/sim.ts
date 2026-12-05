@@ -8,7 +8,7 @@ export type Role = "worker" | "intern";
 export type Activity = "working" | "idle" | "needs-input";
 export type CharPose = "walk" | "sit-type" | "sit-idle" | "stand" | "hand-over" | "play" | "drink";
 export type BossPose = "type" | "receive";
-export type Phase = "arriving" | "toSeat" | "seated" | "trip" | "toLounge" | "lounging" | "delivering" | "leaving";
+export type Phase = "arriving" | "toSeat" | "seated" | "trip" | "toLounge" | "lounging" | "delivering" | "leaving" | "toMatch" | "playing";
 export type SeatKind = "desk" | "stool" | "standing" | "overflow";
 export interface SeatRef {
   kind: SeatKind;
@@ -48,11 +48,24 @@ export interface CharacterView {
   frame: number;
   carrying: boolean;
   bubble?: "!" | undefined;
+  /** A ping-pong visitor (not a session): drawn without a name tag. */
+  visitor?: boolean;
+}
+
+/** A ping-pong match in progress (both players at the table); the renderer draws the rally from it. */
+export interface MatchView {
+  /** Index into `layout.pingPong`. */
+  table: number;
+  /** `CharacterView.key` of the two players: west end first. */
+  players: [string, string];
+  startedAt: number;
+  endsAt: number;
 }
 
 export interface OfficeSnapshot {
   boss: { pose: BossPose; papers: number };
   chars: CharacterView[];
+  matches: MatchView[];
   tick: number;
 }
 
@@ -78,6 +91,13 @@ const HANDOVER_S = 1.2;
 const WORKER_SPEED = 2.5;
 const INTERN_SPEED = 3;
 const MAX_DT_S = 1;
+/** Ping-pong: a match is tried every 3-6 min (retried every 20 s when nobody or no table is free) and lasts 20-40 s. */
+const MATCH_EVERY_MIN_S = 180;
+const MATCH_EVERY_SPAN_S = 180;
+const MATCH_RETRY_S = 20;
+const MATCH_MIN_S = 20;
+const MATCH_SPAN_S = 20;
+const VISITOR_SHIRT = "#c9c3b1";
 
 interface Home {
   tile: Tile;
@@ -115,6 +135,15 @@ interface Character {
   /** Lounge seat held by this worker (reserved from the moment it sets off until it gets up). */
   lounge?: LoungeSeat;
   loungeAt?: number;
+  visitor?: boolean;
+}
+
+interface Match {
+  table: number;
+  players: [Character, Character];
+  durMs: number;
+  startedAt?: number;
+  endsAt?: number;
 }
 
 const centre = (t: Tile): Vec => ({ x: t.x + 0.5, y: t.y + 0.5 });
@@ -148,6 +177,10 @@ export class OfficeSim {
   private day: string | undefined;
   private papersToday = 0;
   private receivingUntil = -Infinity;
+  private matches: Match[] = [];
+  private nextMatchAt: number | undefined;
+  private visitors = 0;
+  private readonly rng = mulberry32(0x5eed);
 
   constructor(opts: OfficeOptions = {}) {
     this.dayKey = opts.dayKey ?? localDayKey;
@@ -181,6 +214,10 @@ export class OfficeSim {
     if (!c) return;
     c.activity = e.activity;
     c.bubble = e.activity === "needs-input" && c.phase !== "leaving" ? "!" : undefined;
+    if (e.activity !== "idle") {
+      const m = this.matchOf(c);
+      if (m) this.endMatch(m);
+    }
     if (e.activity !== "idle" && c.lounge) this.leaveLounge(c);
   }
 
@@ -235,6 +272,15 @@ export class OfficeSim {
       this.goLounge(c);
       this.wander(c);
     }
+    this.runMatches();
+  }
+
+  /**
+   * Starts a ping-pong match at once (the table click). With two eligible idle workers they walk over; otherwise two
+   * visitors walk in from the door. `table` defaults to a free one. Returns false when the table is taken.
+   */
+  startMatch(table?: number): boolean {
+    return this.begin(table, true);
   }
 
   snapshot(): OfficeSnapshot {
@@ -251,11 +297,17 @@ export class OfficeSim {
       frame: this.frameOf(c),
       carrying: c.carrying,
       bubble: c.bubble,
+      ...(c.visitor ? { visitor: true } : {}),
     }));
     chars.sort((a, b) => a.x + a.y - (b.x + b.y) || a.x - b.x);
     return {
       boss: { pose: this.now < this.receivingUntil ? "receive" : "type", papers: this.papersToday },
       chars,
+      matches: this.matches.flatMap((m): MatchView[] =>
+        m.startedAt === undefined || m.endsAt === undefined
+          ? []
+          : [{ table: m.table, players: [m.players[0].key, m.players[1].key], startedAt: m.startedAt, endsAt: m.endsAt }],
+      ),
       tick: this.now,
     };
   }
@@ -285,6 +337,8 @@ export class OfficeSim {
 
   /** Detach a worker: it keeps walking under a new key and leaves with a paper. */
   private detach(c: Character): void {
+    const m = this.matchOf(c);
+    if (m) this.endMatch(m);
     this.chars.delete(c.key);
     this.detachCount += 1;
     c.key = `${c.id}#${this.detachCount}`;
@@ -496,6 +550,133 @@ export class OfficeSim {
     if (spot) this.startTrip(c, spot.tile, spot.dir, spot.pose, spot.pose === "drink" ? DRINK_S : TRIP_PAUSE_S);
   }
 
+  // --- ping-pong ---
+
+  private matchOf(c: Character): Match | undefined {
+    return this.matches.find((m) => m.players[0] === c || m.players[1] === c);
+  }
+
+  private matchEligible(c: Character): boolean {
+    return (
+      c.role === "worker" && !c.visitor && c.key === c.id && !!c.home && c.activity === "idle" &&
+      (c.phase === "seated" || c.phase === "lounging") && !this.matchOf(c)
+    );
+  }
+
+  private tileOf(c: Character): Tile {
+    return { x: Math.floor(c.pos.x), y: Math.floor(c.pos.y) };
+  }
+
+  private reaches(from: Tile, to: Tile): boolean {
+    return !!findPath(from, to, (t) => !this.layout.blocked(t.x, t.y));
+  }
+
+  /** Picks the table and players and sends them off. `visitors`: fall back to two walk-in visitors. */
+  private begin(table: number | undefined, visitors: boolean): boolean {
+    const tables = this.layout.pingPong;
+    const busy = new Set(this.matches.map((m) => m.table));
+    let idx = table;
+    if (idx === undefined) {
+      const free = tables.map((_, i) => i).filter((i) => !busy.has(i));
+      if (!visitors) {
+        const ok = free.filter((i) => {
+          const tile = tables[i]?.players[0].tile;
+          return tile !== undefined && [...this.chars.values()].some((c) => this.matchEligible(c) && this.reaches(this.tileOf(c), tile));
+        });
+        free.splice(0, free.length, ...ok);
+      }
+      idx = free[Math.floor(this.rng() * free.length)];
+    }
+    const spot = idx === undefined ? undefined : tables[idx];
+    if (idx === undefined || !spot || busy.has(idx)) return false;
+    const near = (c: Character): number => Math.abs(c.pos.x - spot.players[0].tile.x) + Math.abs(c.pos.y - spot.players[0].tile.y);
+    const idle = [...this.chars.values()]
+      .filter((c) => this.matchEligible(c) && this.reaches(this.tileOf(c), spot.players[0].tile))
+      .sort((a, b) => near(a) - near(b));
+    let pair: [Character, Character];
+    if (idle[0] && idle[1]) {
+      pair = [idle[0], idle[1]];
+    } else if (visitors) {
+      pair = [this.newVisitor(), this.newVisitor()];
+    } else {
+      return false;
+    }
+    const durMs = (MATCH_MIN_S + this.rng() * MATCH_SPAN_S) * 1000;
+    this.matches.push({ table: idx, players: pair, durMs });
+    pair.forEach((c, k) => this.joinMatch(c, spot.players[k] as { tile: Tile; dir: Dir }));
+    return true;
+  }
+
+  private newVisitor(): Character {
+    this.visitors += 1;
+    const id = `visitor:${this.visitors}`;
+    const c = this.create(id, "worker", "Visitor", VISITOR_SHIRT);
+    c.visitor = true;
+    c.activity = "idle";
+    this.chars.set(c.key, c);
+    return c;
+  }
+
+  private joinMatch(c: Character, spot: { tile: Tile; dir: Dir }): void {
+    c.lounge = undefined;
+    c.wanderAt = undefined;
+    c.loungeAt = undefined;
+    c.phase = "toMatch";
+    c.steps = [
+      goto(spot.tile),
+      run(() => {
+        c.phase = "playing";
+        c.dir = spot.dir;
+        c.pose = "stand";
+      }),
+    ];
+  }
+
+  /** Both players go back: workers to their (still reserved) desk, visitors out the door. */
+  private endMatch(m: Match): void {
+    this.matches = this.matches.filter((x) => x !== m);
+    for (const c of m.players) {
+      if (c.phase !== "toMatch" && c.phase !== "playing") continue;
+      if (c.visitor) {
+        c.phase = "leaving";
+        c.steps = [goto(this.layout.spawn), this.removeStep(c)];
+      } else if (c.home) {
+        const home = c.home;
+        c.phase = "trip";
+        c.steps = [goto(home.tile), run(() => this.sit(c))];
+      }
+    }
+  }
+
+  private runMatches(): void {
+    for (const m of [...this.matches]) {
+      const [a, b] = m.players;
+      const alive = (c: Character): boolean => c.phase === "toMatch" || c.phase === "playing";
+      if (!alive(a) || !alive(b)) {
+        this.endMatch(m);
+        continue;
+      }
+      if (m.startedAt === undefined) {
+        if (a.phase === "playing" && b.phase === "playing") {
+          m.startedAt = this.now;
+          m.endsAt = this.now + m.durMs;
+        }
+      } else if (m.endsAt !== undefined && this.now >= m.endsAt) {
+        this.endMatch(m);
+        continue;
+      }
+      for (const c of m.players) if (c.phase === "playing") c.pose = m.startedAt === undefined ? "stand" : "play";
+    }
+    if (this.nextMatchAt === undefined) this.nextMatchAt = this.now + this.matchInterval();
+    if (this.now >= this.nextMatchAt) {
+      this.nextMatchAt = this.now + (this.begin(undefined, false) ? this.matchInterval() : MATCH_RETRY_S * 1000);
+    }
+  }
+
+  private matchInterval(): number {
+    return (MATCH_EVERY_MIN_S + this.rng() * MATCH_EVERY_SPAN_S) * 1000;
+  }
+
   // --- movement ---
 
   private route(c: Character, to: Tile): Vec[] {
@@ -565,7 +746,7 @@ export class OfficeSim {
 
   private countRole(role: Role): number {
     let n = 0;
-    for (const c of this.chars.values()) if (c.role === role) n += 1;
+    for (const c of this.chars.values()) if (c.role === role && !c.visitor) n += 1;
     return n;
   }
 }

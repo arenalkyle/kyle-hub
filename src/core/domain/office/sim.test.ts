@@ -509,3 +509,175 @@ describe("OfficeSim lounge", () => {
     expect(h.until(() => onSeat(one(h.sim, "b")), 60)).toBe(true);
   });
 });
+
+/** Two ping-pong tables, a few desks and a sofa, so matches and lounging can both happen. */
+const GAMES = buildLayout({
+  floor: Array.from({ length: 20 }, () => ".".repeat(30)),
+  placements: [
+    place("bossDesk", 3, 1, 1, 3),
+    place("bossSeat", 2, 2, 1, 1, "SE"),
+    place("drop", 4, 2, 1, 1, "NW"),
+    place("door", 10, 0),
+    place("desk", 8, 6, 2, 1, "SW"),
+    place("desk", 8, 7, 2, 1, "NE"),
+    place("desk", 12, 6, 2, 1, "SW"),
+    place("desk", 12, 7, 2, 1, "NE"),
+    place("sofa", 2, 15, 3, 1, "NE"),
+    place("pingPong", 20, 8, 3, 2),
+    place("pingPong", 20, 13, 3, 2),
+  ],
+  zones: [],
+  sealed: [{ x: 0, y: 0, w: 3, h: 5 }],
+  door: { x: 10, y: 0 },
+  drop: { x: 4, y: 2 },
+  overflow: { x: 16, y: 17, w: 4, h: 1 },
+});
+const T0 = GAMES.pingPong[0];
+const tileCentre = (t: { x: number; y: number } | undefined): [number, number] => [(t?.x ?? 0) + 0.5, (t?.y ?? 0) + 0.5];
+const gseeded = (h: ReturnType<typeof harness>, id: string, act?: "working"): void => {
+  h.sim.contextStarted({ id, name: id, seeded: true });
+  if (act) h.sim.setActivity({ id, activity: act });
+};
+const matches = (h: ReturnType<typeof harness>) => h.sim.snapshot().matches;
+
+describe("OfficeSim ping-pong", () => {
+  it("starts a match 3-6 min in with two idle workers and ends it after 20-40 s", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    gseeded(h, "b");
+    h.tick(170);
+    expect(matches(h)).toHaveLength(0);
+    expect(h.until(() => matches(h).length === 1, 240)).toBe(true);
+    const m = matches(h)[0];
+    expect(h.now).toBeGreaterThanOrEqual(180_000);
+    expect(h.now).toBeLessThanOrEqual(360_000 + 60_000);
+    expect(m?.players.slice().sort()).toEqual(["a", "b"]);
+    const dur = (m?.endsAt ?? 0) - (m?.startedAt ?? 0);
+    expect(dur).toBeGreaterThanOrEqual(20_000);
+    expect(dur).toBeLessThanOrEqual(40_000);
+    expect(h.until(() => matches(h).length === 0, 45)).toBe(true);
+  });
+
+  it("walks the players to the table ends facing the table, in the play pose", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    gseeded(h, "b");
+    h.sim.startMatch(0);
+    expect(h.until(() => matches(h).length === 1, 60)).toBe(true);
+    const ends = T0?.players.map((p) => tileCentre(p.tile)) ?? [];
+    const cs = [one(h.sim, "a"), one(h.sim, "b")];
+    for (const e of ends) expect(cs.some((c) => at(c, e[0], e[1]))).toBe(true);
+    for (const c of cs) {
+      expect(c.pose).toBe("play");
+      expect(c.dir).toBe(at(c, ends[0]?.[0] ?? 0, ends[0]?.[1] ?? 0) ? "SE" : "NW");
+    }
+  });
+
+  it("returns both players to their desks when it ends, desks reserved throughout", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    gseeded(h, "b");
+    h.sim.startMatch(0);
+    gseeded(h, "c");
+    expect(at(one(h.sim, "c"), ...seatOf(GAMES, 2))).toBe(true); // a and b still hold desks 0 and 1
+    expect(h.until(() => matches(h).length === 1, 60)).toBe(true);
+    expect(h.until(() => matches(h).length === 0, 45)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), ...seatOf(GAMES, 0)) && at(one(h.sim, "b"), ...seatOf(GAMES, 1)), 60)).toBe(true);
+    h.tick(1);
+    expect(one(h.sim, "a").pose).toBe("sit-idle");
+  });
+
+  it("frees a lounge seat while its sitter plays and the sitter goes back to the desk", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    gseeded(h, "b");
+    const seatTiles = GAMES.loungeSeats.map((s) => `${s.tile.x + 0.5},${s.tile.y + 0.5}`);
+    const onSofa = (id: string): boolean => seatTiles.includes(`${one(h.sim, id).x},${one(h.sim, id).y}`);
+    expect(h.until(() => onSofa("a") && onSofa("b"), 60)).toBe(true);
+    h.sim.startMatch(1);
+    h.tick(1);
+    expect(onSofa("a") || onSofa("b")).toBe(false);
+    expect(h.until(() => matches(h).length === 1, 60)).toBe(true);
+    expect(h.until(() => matches(h).length === 0, 45)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), ...seatOf(GAMES, 0)) && at(one(h.sim, "b"), ...seatOf(GAMES, 1)), 60)).toBe(true);
+  });
+
+  it("ends early for both when either player starts working or needs input", () => {
+    for (const act of ["working", "needs-input"] as const) {
+      const h = harness({ layout: GAMES });
+      gseeded(h, "a");
+      gseeded(h, "b");
+      h.sim.startMatch(0);
+      expect(h.until(() => matches(h).length === 1, 60)).toBe(true);
+      h.sim.setActivity({ id: "b", activity: act });
+      expect(matches(h)).toHaveLength(0);
+      expect(h.until(() => at(one(h.sim, "a"), ...seatOf(GAMES, 0)) && at(one(h.sim, "b"), ...seatOf(GAMES, 1)), 60)).toBe(true);
+      h.tick(1);
+      expect(one(h.sim, "a").pose).toBe("sit-idle");
+      expect(one(h.sim, "b").pose).toBe(act === "working" ? "sit-type" : "sit-idle");
+    }
+  });
+
+  it("ends the match when a player's context ends; the partner goes back to the desk", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    gseeded(h, "b");
+    h.sim.startMatch(0);
+    expect(h.until(() => matches(h).length === 1, 60)).toBe(true);
+    h.sim.contextEnded({ id: "a" });
+    expect(matches(h)).toHaveLength(0);
+    expect(h.until(() => at(one(h.sim, "b"), ...seatOf(GAMES, 1)), 60)).toBe(true);
+  });
+
+  it("never picks interns, working workers or a lone idle worker", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    gseeded(h, "w", "working");
+    h.sim.subagentStarted({ id: "i", parentId: "a" });
+    h.tick(400);
+    expect(matches(h)).toHaveLength(0);
+    expect(h.sim.snapshot().chars.some((c) => c.visitor)).toBe(false);
+  });
+
+  it("startMatch with fewer than two idle workers brings two visitors from the door, who leave afterwards", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    expect(h.sim.startMatch(0)).toBe(true);
+    const vis = () => h.sim.snapshot().chars.filter((c) => c.visitor);
+    expect(vis()).toHaveLength(2);
+    expect(vis().every((c) => c.name === "Visitor")).toBe(true);
+    expect(h.until(() => matches(h).length === 1, 60)).toBe(true);
+    expect(matches(h)[0]?.players.sort()).toEqual(vis().map((c) => c.key).sort());
+    expect(h.sim.snapshot().chars.filter((c) => !c.visitor && c.pose === "play")).toHaveLength(0);
+    expect(h.until(() => matches(h).length === 0, 45)).toBe(true);
+    expect(h.until(() => vis().length === 0, 60)).toBe(true);
+  });
+
+  it("startMatch uses two idle workers when available, refuses a busy table and defaults to a free one", () => {
+    const h = harness({ layout: GAMES });
+    gseeded(h, "a");
+    gseeded(h, "b");
+    expect(h.sim.startMatch(0)).toBe(true);
+    expect(h.sim.snapshot().chars.some((c) => c.visitor)).toBe(false);
+    expect(h.sim.startMatch(0)).toBe(false);
+    expect(h.sim.startMatch()).toBe(true); // second table, visitors
+    expect(h.sim.startMatch()).toBe(false); // none free
+    expect(h.sim.snapshot().chars.filter((c) => c.visitor)).toHaveLength(2);
+  });
+
+  it("is deterministic", () => {
+    const run = () => {
+      const h = harness({ layout: GAMES });
+      gseeded(h, "a");
+      gseeded(h, "b");
+      gseeded(h, "c");
+      h.tick(420);
+      return h.sim.snapshot();
+    };
+    expect(run()).toEqual(run());
+  });
+});
+
+function seatOf(layout: typeof GAMES, i: number): [number, number] {
+  return [(layout.desks[i]?.seat.x ?? 0) + 0.5, (layout.desks[i]?.seat.y ?? 0) + 0.5];
+}

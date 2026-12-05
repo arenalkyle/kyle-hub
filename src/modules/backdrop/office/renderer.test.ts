@@ -6,7 +6,7 @@ const look = { outfit: 0, skin: 0, hairStyle: 0, hairColor: 0 };
 const sitter = (id: string, tile: { x: number; y: number }, dir: "NE" | "SW"): CharacterView => ({
   key: id, id, role: "worker", name: id, look, x: tile.x + 0.5, y: tile.y + 0.5, dir, pose: "sit-type", frame: 0, carrying: false,
 });
-const snap = (chars: CharacterView[]): OfficeSnapshot => ({ boss: { pose: "type", papers: 0 }, chars, tick: 0 });
+const snap = (chars: CharacterView[]): OfficeSnapshot => ({ boss: { pose: "type", papers: 0 }, chars, matches: [], tick: 0 });
 const order = (chars: CharacterView[]): string[] => buildDrawList(buildPropEntries(), seatDefs(), snap(chars), 0).map((s) => s.id);
 
 describe("seat draw order", () => {

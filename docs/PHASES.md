@@ -199,6 +199,6 @@ Sub-phase state (last updated 2026-12-05):
 - 24.1 Desks, boss office, floor, render fixes: `done`
 - 24.2 Props + new character frames: `done`
 - 25.1 Lounge: `done`
-- 25.2 Ping-pong + ambient: `todo`
+- 25.2 Ping-pong + ambient: `done`
 - 26.1 Hit-testing, hover, popovers, worker click: `todo`
 - 26.2 Live data in the room: `todo`

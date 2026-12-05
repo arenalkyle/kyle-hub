@@ -32,6 +32,7 @@ export type {
   CharPose,
   ContextStartedEvent,
   OfficeOptions,
+  MatchView,
   OfficeSnapshot,
   Phase,
   Role,

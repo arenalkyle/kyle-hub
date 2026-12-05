@@ -158,3 +158,13 @@ export interface BackdropService {
 - Interns never lounge (they stay on their stool and follow their parent). A context end detaches a lounger like any worker: it delivers the paper to the boss drop and frees the seat.
 - Ambient: the 60-120 s idle wander (desk or lounge seat) picks a cooler, plant, coffee machine, vending machine or fridge. Machines use the `drink` pose for 2.5 s, then the worker returns to the desk or the same lounge seat.
 - Sim-only state: `Character.lounge`, `loungeAt`; no snapshot fields were added (renderer finds sitters by tile).
+
+## Ping-pong, visitors and animated props (25.2)
+
+- Phases `toMatch` / `playing`. Every 3-6 min (seeded sim RNG) the sim picks a free table and the two nearest eligible workers (phase `seated`/`lounging`, activity `idle`, attached, reachable; never interns); no pair or table: retry every 20 s. Both walk to `layout.pingPong[i].players[k].tile` (west end faces SE, east end NW), wait, then play 20-40 s once both are there. Loungers drop their seat (`lounge`, `wanderAt`). Afterwards both return to their (always reserved) desk; the lounge timer then re-applies.
+- `working` / `needs-input` for either player, or its context ending, ends the match for both at once.
+- `OfficeSim.startMatch(table?)` (table click): two eligible idle workers, else two visitors (`CharacterView.visitor`, name "Visitor", beige shirt, no name tag) spawn at the door, play and walk back out; they are not sessions and never count toward the worker cap. Returns false when that table is busy (or none is free).
+- Snapshot: `matches: { table, players: [key, key], startedAt, endsAt }[]`, present only while both players are at the table.
+- Renderer (`animated.ts`): ball rally from the match entry (650 ms per leg, one bounce on the receiver's half, over the net), drawn in the table's prop step. Arcade attract loop on `arcade.screen`, subtle CRT static on `crt.screen`; both are drawn per frame inside the prop entries (culled with the view, never baked). `renderer.setLedRate(rate)` scales server LED blinking (default 0.6); `mountOffice` returns `OfficeHandle { startMatch, setLedRate }`.
+- Layout: the 24.2 old-tech clutter is regrouped into a print station, a CRT row on the south wall and a storage corner, with walkways left open.
+- Preview: `?match=1` (or `2`) starts a match at that table immediately.

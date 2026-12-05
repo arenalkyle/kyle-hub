@@ -7,6 +7,7 @@ import { CHAIR_ART, LEATHER_SEAT_Z, SEAT_Z, type ChairKind } from "./art/chairge
 import { BOSS_DESK_Z } from "./art/bossgen";
 import { placeholderArt } from "./art/placeholder";
 import { loungeSeatLayers, propArt } from "./art/propgen";
+import { drawArcadeScreen, drawCrtScreen, drawRally } from "./animated";
 import { placeTags, type TagBox } from "./tags";
 import { drawList, footprint, pointFootprint, type DepthEntry, type DrawStep, type Footprint } from "./depth";
 import { nameTagRows, TAG_PAL } from "./art/font";
@@ -43,6 +44,8 @@ export interface OfficeRenderer {
   /** Zooms one step in (+) or out (-) keeping the room point under canvas pixel (px, py) still. */
   zoomAt(steps: number, px: number, py: number): void;
   camera(): Camera;
+  /** Server LED blink-rate multiplier (1 = normal; 26.2 feeds CPU load here). Default 0.6, a calm blink. */
+  setLedRate(rate: number): void;
   setCamera(next: Partial<Camera>): void;
 }
 
@@ -259,9 +262,17 @@ export function buildPropEntries(): Entry[] {
     if (!ph) continue;
     const { sx, sy } = project(p.x + p.w / 2, p.y + p.h / 2);
     const leds = ph.art.points?.leds;
+    const screen = ph.art.areas?.screen;
+    const table = p.kind === "pingPong" ? L.pingPong.findIndex((t) => t.table.x === p.x && t.table.y === p.y) : -1;
     add(`${p.kind}@${p.x},${p.y}`, footprint(p.x, p.y, p.w, p.h), sx, sy, (g, c) => {
       drawArt(g, ph.s, ph.art, sx, sy);
       if (leds) drawLeds(g, leds, sx, sy, c.now, c.ledRate);
+      if (screen && p.kind === "arcade") drawArcadeScreen(g, screen, sx, sy, c.now);
+      else if (screen && p.kind === "crt") drawCrtScreen(g, screen, sx, sy, c.now);
+      if (table >= 0) {
+        const m = c.snap.matches.find((q) => q.table === table);
+        if (m) drawRally(g, m, p, c.now, project);
+      }
     });
   }
   for (const d of L.desks) {
@@ -575,6 +586,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
   const opts: RendererOptions = { ...initial };
   const cam: Camera = { cx: ROOM_W / 2, cy: ROOM_H / 2, zoom: 0 };
   let staticLayer: HTMLCanvasElement | undefined;
+  let ledRate = 0.6;
   let pools: { brightness: number; canvas: HTMLCanvasElement } | undefined;
   const props = buildPropEntries();
   const seats = seatDefs();
@@ -630,7 +642,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
 
       const seated = new Set<number>();
       for (const c of snap.chars) if (c.pose === "sit-type") seated.add(seatKey(c.x, c.y));
-      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated, ledRate: 1 };
+      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated, ledRate };
       for (const st of buildDrawList(props, seats, snap, now, inView)) st.draw(g, ctx);
 
       if (opts.dark) {
@@ -655,7 +667,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       const boxes: TagBox[] = [];
       for (const c of snap.chars) {
         const { sx, sy } = project(c.x, c.y);
-        if (!inView(sx, sy) || !opts.nameTags) continue;
+        if (!inView(sx, sy) || !opts.nameTags || c.visitor) continue;
         const t = nameTag(c.name.toUpperCase().replace(/[^A-Z0-9\-_.#]/g, "").slice(0, 12) || "?");
         tags.set(c.key, t);
         const top = sy + 2 - (c.role === "intern" ? 21 : 28) - t.h - 2;
@@ -708,6 +720,9 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
     },
     camera() {
       return { ...cam };
+    },
+    setLedRate(rate) {
+      if (Number.isFinite(rate)) ledRate = Math.min(8, Math.max(0.1, rate));
     },
     setCamera(next) {
       if (typeof next.cx === "number" && Number.isFinite(next.cx)) cam.cx = next.cx;
