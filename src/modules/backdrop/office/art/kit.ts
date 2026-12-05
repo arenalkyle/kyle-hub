@@ -4,7 +4,7 @@
 // (`outlineInside`), never as a ring around it, so a sprite never paints outside its own shape.
 import type { Palette } from "../pixel";
 import { FURN_PAL } from "./palette";
-import type { SpriteArt } from "./furniture";
+import type { Area, SpriteArt } from "./furniture";
 
 export interface Pt { x: number; y: number }
 
@@ -44,6 +44,8 @@ export class Kit {
   readonly pal: Record<string, string> = {};
   private readonly dyn = new Map<string, string>();
   private nextCode = 0x100;
+  private readonly areaMap: Record<string, Area> = {};
+  private readonly pointMap: Record<string, Pt[]> = {};
   /** 0, or 2 for a 180 degree turn: parts are authored for the unturned object and mapped on draw. */
   turn: 0 | 2 = 0;
 
@@ -158,6 +160,18 @@ export class Kit {
     this.face(u0, u1, v, z0, z1, colour);
   }
 
+  /** Names a drawable area on a +v face (unturned kits only); the pixels are not painted. */
+  mark(name: string, u0: number, u1: number, v: number, z0: number, z1: number): void {
+    const p = this.proj(u0, v, z1);
+    this.areaMap[name] = { x: Math.round(p.x), y: Math.round(p.y), w: Math.round((u1 - u0) * 16), h: Math.round(z1 - z0), skew: 0.5 };
+  }
+
+  /** Records a named point (absolute kit pixel). */
+  point(name: string, u: number, v: number, z: number): void {
+    const p = this.proj(u, v, z);
+    (this.pointMap[name] ??= []).push({ x: Math.floor(p.x), y: Math.floor(p.y) });
+  }
+
   /** Paints one pixel in object space (small details). */
   dot(u: number, v: number, z: number, colour: string): void {
     const [a] = this.ext(u, u);
@@ -212,12 +226,18 @@ export class Kit {
       x0 = Math.min(x0, b.x0); x1 = Math.max(x1, b.x1); y0 = Math.min(y0, b.y0); y1 = Math.max(y1, b.y1);
     }
     if (x1 < 0) throw new Error("kit: empty sprite");
-    return kits.map((k) => ({
-      ax: k.AX - x0,
-      ay: k.AY - y0,
-      rows: k.g.slice(y0, y1 + 1).map((r) => r.slice(x0, x1 + 1).join("")),
-      pal: { ...k.base, ...k.pal },
-    }));
+    return kits.map((k) => {
+      const areas = Object.fromEntries(Object.entries(k.areaMap).map(([n, a]) => [n, { ...a, x: a.x - k.AX, y: a.y - k.AY }]));
+      const points = Object.fromEntries(Object.entries(k.pointMap).map(([n, ps]) => [n, ps.map((q) => ({ x: q.x - k.AX, y: q.y - k.AY }))]));
+      return {
+        ax: k.AX - x0,
+        ay: k.AY - y0,
+        rows: k.g.slice(y0, y1 + 1).map((r) => r.slice(x0, x1 + 1).join("")),
+        pal: { ...k.base, ...k.pal },
+        ...(Object.keys(areas).length > 0 ? { areas } : {}),
+        ...(Object.keys(points).length > 0 ? { points } : {}),
+      };
+    });
   }
 
   art(): SpriteArt {

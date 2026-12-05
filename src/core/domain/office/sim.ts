@@ -6,7 +6,7 @@ import { mulberry32 } from "./rng";
 export type { Dir } from "./layout";
 export type Role = "worker" | "intern";
 export type Activity = "working" | "idle" | "needs-input";
-export type CharPose = "walk" | "sit-type" | "sit-idle" | "stand" | "hand-over";
+export type CharPose = "walk" | "sit-type" | "sit-idle" | "stand" | "hand-over" | "play" | "drink";
 export type BossPose = "type" | "receive";
 export type Phase = "arriving" | "toSeat" | "seated" | "trip" | "delivering" | "leaving";
 export type SeatKind = "desk" | "stool" | "standing" | "overflow";
@@ -484,7 +484,7 @@ export class OfficeSim {
 
   private frameOf(c: Character): number {
     if (c.pose === "walk") return Math.floor(c.dist / 0.25) % 4;
-    if (c.pose === "sit-type") return Math.floor(this.now / 250) % 2;
+    if (c.pose === "sit-type" || c.pose === "play") return Math.floor(this.now / 250) % 2;
     return 0;
   }
 

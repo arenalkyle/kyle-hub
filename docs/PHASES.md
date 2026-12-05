@@ -197,7 +197,7 @@ Sub-phase state (last updated 2026-12-05):
 - 23.1 Layout model: `done`
 - 23.2 Big room + camera + static-layer cache: `done`
 - 24.1 Desks, boss office, floor, render fixes: `done`
-- 24.2 Props + new character frames: `todo`
+- 24.2 Props + new character frames: `done`
 - 25.1 Lounge: `todo`
 - 25.2 Ping-pong + ambient: `todo`
 - 26.1 Hit-testing, hover, popovers, worker click: `todo`

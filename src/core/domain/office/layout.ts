@@ -18,7 +18,7 @@ export type FurnitureKind =
   | "chair"
   | "stool"
   | "standingDesk"
-  // v2 kinds (placeholder art until phase 24)
+  // v2 kinds
   | "sofa"
   | "beanBag"
   | "coffeeTable"
@@ -37,7 +37,11 @@ export type FurnitureKind =
   | "crt"
   | "tower"
   | "corkBoard"
-  | "partition";
+  | "partition"
+  // old-tech clutter
+  | "rotaryPhone"
+  | "inTray"
+  | "cables";
 
 /** A multi-tile object: footprint `x..x+w-1`, `y..y+h-1`. */
 export interface Placement {
@@ -165,7 +169,7 @@ const FLOOR_GLYPHS: Record<string, FloorMaterial> = {
 };
 
 /** Kinds that do not block pathing (everything else blocks every tile of its footprint). */
-const WALKABLE_KINDS = new Set<FurnitureKind>(["door", "drop", "chair", "stool", "rug"]);
+const WALKABLE_KINDS = new Set<FurnitureKind>(["door", "drop", "chair", "stool", "rug", "cables"]);
 
 const POI_KINDS: Partial<Record<FurnitureKind, PoiKind>> = {
   bookshelf: "bookshelf",
@@ -416,6 +420,55 @@ function bigOffice(): LayoutSpec {
     place("printer", 53, 33),
     place("plant", 57, 38),
     place("plant", 46, 38),
+    // 24.2: more old-tech clutter so the front of the room is busy (lanes along y 31..33 and x 15..16 stay open)
+    place("copier", 18, 28, 2, 1),
+    place("printer", 21, 28),
+    place("rotaryPhone", 23, 28),
+    place("inTray", 24, 28),
+    place("crt", 27, 28),
+    place("tower", 28, 28),
+    place("cables", 29, 29),
+    place("cables", 26, 30),
+    place("whiteboard", 33, 28, 3, 1),
+    place("corkBoard", 38, 28, 2, 1),
+    place("crt", 41, 28),
+    place("tower", 42, 28),
+    place("cables", 43, 29),
+    place("filing", 44, 28),
+    place("copier", 50, 36, 2, 1),
+    place("rotaryPhone", 53, 36),
+    place("inTray", 55, 36),
+    place("crt", 50, 38),
+    place("tower", 51, 38),
+    place("cables", 52, 37),
+    place("printer", 54, 38),
+    place("cables", 48, 14),
+    place("cables", 51, 17),
+    place("rotaryPhone", 51, 10),
+    place("inTray", 55, 10),
+    place("cables", 50, 26),
+    place("inTray", 52, 30),
+    place("cables", 54, 31),
+    place("filing", 18, 38),
+    place("printer", 20, 38),
+    place("inTray", 14, 36),
+    place("cables", 15, 37),
+    place("copier", 32, 38, 2, 1),
+    place("crt", 35, 38),
+    place("tower", 36, 38),
+    place("cables", 37, 37),
+    place("crt", 19, 31),
+    place("tower", 20, 31),
+    place("crt", 24, 31),
+    place("tower", 25, 31),
+    place("cables", 22, 32),
+    place("filing", 30, 31, 2, 1),
+    place("rotaryPhone", 33, 31),
+    place("printer", 35, 31),
+    place("cables", 38, 32),
+    place("inTray", 40, 31),
+    place("crt", 43, 31),
+    place("cables", 44, 32),
   ];
   return {
     floor,

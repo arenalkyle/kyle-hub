@@ -4,12 +4,30 @@ import { DESK_ART } from "./deskgen";
 import { CHAIR_ART } from "./chairgen";
 import { BOSS_ART } from "./bossgen";
 
+/**
+ * A drawable surface on a prop (TV, arcade screen, whiteboard score, cork board). Pixels are relative to the
+ * sprite anchor (the footprint centre at floor level): a caller at projected point (sx, sy) paints cell (i, j)
+ * of the w x h area at (sx + x + i, sy + y + j + floor(i * skew)). Faces on the +v plane run along +u, so they
+ * slope down to the right by skew (0.5) px per column.
+ */
+export interface Area {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  skew: number;
+}
+
 export interface SpriteArt {
   readonly ax: number;
   readonly ay: number;
   readonly rows: readonly string[];
   /** Palette for generated art (kit sprites add private slots); hand-made art uses FURN_PAL. */
   readonly pal?: Palette;
+  /** Named drawable surfaces (see Area). */
+  readonly areas?: Readonly<Record<string, Area>>;
+  /** Named point lists relative to the anchor (server LEDs, pins). */
+  readonly points?: Readonly<Record<string, ReadonlyArray<{ x: number; y: number }>>>;
 }
 
 export const FURNITURE_ART: Readonly<Record<string, SpriteArt>> = {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAR_ART } from "./art/characters";
+import { CHAR_FRAMES as CHAR_ART } from "./art/frames";
 import { FURNITURE_ART } from "./art/furniture";
 import { GLYPHS, nameTagRows } from "./art/font";
 import { BUBBLE_ROWS, PAPER_HELD_ROWS } from "./bubble";
@@ -27,13 +27,31 @@ describe("character art", () => {
     for (const role of ["worker", "intern"]) {
       for (const view of ["SE", "NE"]) {
         const base = keys.filter((k) => k.startsWith(`${role}_${view}_`));
-        expect(base.length, `${role} ${view} frames`).toBe(9);
+        expect(base.length, `${role} ${view} frames`).toBe(12); // walk x4, sitA/B/Idle, stand, handOver, play0/1, drink
         const sizes = new Set(base.map((k) => dims(CHAR_ART[k] ?? [])));
         expect(sizes.size).toBe(1);
       }
     }
     expect(dims(CHAR_ART.worker_SE_walk0 ?? [])).toBe("16x28");
     expect(dims(CHAR_ART.intern_SE_walk0 ?? [])).toBe("12x21");
+  });
+
+  it("front-facing seated frames exist for both roles and match the SE size", () => {
+    for (const role of ["worker", "intern"]) {
+      const fr = keys.filter((k) => k.startsWith(`${role}_FR_`));
+      expect(fr.sort()).toEqual([`${role}_FR_sitA`, `${role}_FR_sitB`, `${role}_FR_sitIdle`]);
+      for (const k of fr) expect(dims(CHAR_ART[k] ?? []), k).toBe(dims(CHAR_ART[`${role}_SE_walk0`] ?? []));
+    }
+    expect(CHAR_ART.worker_FR_sitA).not.toEqual(CHAR_ART.worker_FR_sitB);
+  });
+
+  it("play frames differ from each other and from standing", () => {
+    for (const role of ["worker", "intern"]) for (const view of ["SE", "NE"]) {
+      const p0 = CHAR_ART[`${role}_${view}_play0`], p1 = CHAR_ART[`${role}_${view}_play1`], st = CHAR_ART[`${role}_${view}_stand`];
+      expect(p0).not.toEqual(p1);
+      expect(p0).not.toEqual(st);
+      expect(CHAR_ART[`${role}_${view}_drink`]).not.toEqual(st);
+    }
   });
 
   it("overlays match their base size", () => {
@@ -58,14 +76,23 @@ describe("character art", () => {
 
   it("every role, view, pose and frame builds with its palette (no missing slots)", () => {
     const look = { outfit: 7, skin: 4, hairStyle: 2, hairColor: 5, shirt: "#123456" };
-    const poses = [["walk", 0], ["walk", 3], ["sit-type", 1], ["sit-idle", 0], ["stand", 0], ["hand-over", 0]] as const;
+    const poses = [["walk", 0], ["walk", 3], ["sit-type", 1], ["sit-idle", 0], ["stand", 0], ["hand-over", 0], ["play", 0], ["play", 1], ["drink", 0]] as const;
     for (const role of ["worker", "intern", "boss"] as const) {
-      for (const view of ["SE", "NE"] as const) {
+      for (const view of ["SE", "NE", "FR"] as const) {
         for (const [pose, fr] of poses) {
+          if (view === "FR" && pose !== "sit-type" && pose !== "sit-idle") continue; // FR only has seated frames
           expect(() => characterSprite(role, look, view, pose, fr), `${role} ${view} ${pose}`).not.toThrow();
         }
       }
     }
+  });
+
+  it("seated poses facing SW use the front-facing frames, other poses the mirrored SE frames", () => {
+    expect(poseFor("SW", "sit-type")).toEqual({ view: "FR", flip: false });
+    expect(poseFor("SW", "sit-idle")).toEqual({ view: "FR", flip: false });
+    expect(poseFor("SW", "walk")).toEqual({ view: "SE", flip: true });
+    expect(poseFor("SW", "play")).toEqual({ view: "SE", flip: true });
+    expect(poseFor("NE", "sit-type")).toEqual({ view: "NE", flip: false });
   });
 
   it("maps every facing onto a view and a mirror", () => {

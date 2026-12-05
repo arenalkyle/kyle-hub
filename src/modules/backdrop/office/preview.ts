@@ -1,4 +1,4 @@
-import { OfficeSim } from "../../../core/domain/office";
+import { OFFICE_LAYOUT, OfficeSim, type CharacterView, type OfficeSnapshot } from "../../../core/domain/office";
 import { attachCameraControls } from "./controls";
 import { createOfficeRenderer, project } from "./renderer";
 
@@ -12,6 +12,31 @@ import { createOfficeRenderer, project } from "./renderer";
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
 const COLOURS = ["#4f8fbf", "#b5483a", "#6d8b4a", "#8a6fb5", "#e4a45c", "#3fa6a0"];
 const CYCLE_S = 60;
+
+/** `?demo=1`: adds characters on lounge seats, at the ping-pong tables and with a mug, to check the 24.2 poses. */
+function demoChars(now: number): CharacterView[] {
+  const out: CharacterView[] = [];
+  const look = (n: number): CharacterView["look"] => ({ outfit: n % 8, skin: n % 5, hairStyle: n % 4, hairColor: n % 6 });
+  const mk = (id: string, role: CharacterView["role"], x: number, y: number, dir: CharacterView["dir"], pose: CharacterView["pose"], n: number): void => {
+    out.push({ key: id, id, role, name: id, look: look(n), x, y, dir, pose, frame: Math.floor(now / 250) % 2, carrying: false });
+  };
+  OFFICE_LAYOUT.loungeSeats.forEach((s, i) => {
+    if (i % 2 === 0 || s.kind === "beanBag") mk(`lg${i}`, i % 3 === 0 ? "intern" : "worker", s.tile.x + 0.5, s.tile.y + 0.5, s.dir, "sit-idle", i);
+  });
+  OFFICE_LAYOUT.pingPong.forEach((p, i) => {
+    const y = p.table.y + 1.5;
+    mk(`pa${i}`, "worker", p.table.x - 0.5, y, "SE", "play", i + 2);
+    mk(`pb${i}`, i === 0 ? "intern" : "worker", p.table.x + p.table.w + 0.5, y, "NW", "play", i + 5);
+  });
+  const c = OFFICE_LAYOUT.pois.find((q) => q.kind === "coffee");
+  if (c) {
+    mk("dk1", "worker", c.tile.x + 0.5, c.tile.y + 0.5, "NE", "drink", 3);
+    mk("dk2", "intern", c.tile.x + 1.5, c.tile.y + 0.5, "SW", "drink", 6);
+  }
+  const d = OFFICE_LAYOUT.desks.filter((q) => q.facing === "SW").slice(0, 3);
+  d.forEach((q, i) => mk(`fr${i}`, i === 1 ? "intern" : "worker", q.seat.x + 0.5, q.seat.y + 0.5, "SW", i === 2 ? "sit-idle" : "sit-type", i + 1));
+  return out;
+}
 
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)] as T;
 
@@ -128,10 +153,11 @@ function start(): void {
     console.log(res);
     document.body.append(Object.assign(document.createElement("pre"), { id: "perf", textContent: res }));
   }
+  const withDemo = (snap: OfficeSnapshot, now: number): OfficeSnapshot => (params.get("demo") === "1" ? { ...snap, chars: [...snap.chars, ...demoChars(now)] } : snap);
   const frame = (): void => {
     const now = performance.now();
     advance(now);
-    renderer.draw(sim.snapshot(), now);
+    renderer.draw(withDemo(sim.snapshot(), now), now);
     window.setTimeout(() => requestAnimationFrame(frame), 33);
   };
   requestAnimationFrame(frame);

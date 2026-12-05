@@ -1,15 +1,16 @@
 import type { CharPose, CharacterView, Dir, Look } from "../../../core/domain/office";
-import { CHAR_ART } from "./art/characters";
+import { CHAR_FRAMES as CHAR_ART } from "./art/frames";
 import { BOSS_PAL, HAIR_TONES, OUTFITS, OUTLINE, SKIN_TONES, TIE } from "./art/palette";
 import { overlayRows, sprite, type Palette, type Sprite } from "./pixel";
 
-export type View = "SE" | "NE";
+/** Art views: SE and NE are 3/4 views; FR is the front-facing seated view (SW-facing seats). */
+export type View = "SE" | "NE" | "FR";
 
-/** Facing to art view: SE and SW draw the front, NE and NW the back (mirrored for the west side). */
-export function poseFor(dir: Dir): { view: View; flip: boolean } {
+/** Facing to art view: SE and SW draw the front, NE and NW the back (mirrored for the west side). A seated pose facing SW (north-side desk seats) uses the front-facing seated frames, unmirrored. */
+export function poseFor(dir: Dir, pose?: CharPose): { view: View; flip: boolean } {
   switch (dir) {
     case "SE": return { view: "SE", flip: false };
-    case "SW": return { view: "SE", flip: true };
+    case "SW": return pose === "sit-type" || pose === "sit-idle" ? { view: "FR", flip: false } : { view: "SE", flip: true };
     case "NE": return { view: "NE", flip: false };
     case "NW": return { view: "NE", flip: true };
   }
@@ -22,6 +23,8 @@ function frameName(pose: CharPose, frame: number): string {
     case "sit-idle": return "sitIdle";
     case "stand": return "stand";
     case "hand-over": return "handOver";
+    case "play": return `play${frame % 2}`;
+    case "drink": return "drink";
   }
 }
 
@@ -91,14 +94,15 @@ export function characterSprite(
   if (hit) return hit;
   const artRole = role === "intern" ? "intern" : "worker";
   const base = artRows(`${artRole}_${view}_${frameName(pose, frame)}`);
+  const ov: "SE" | "NE" = view === "NE" ? "NE" : "SE";
   let rows: readonly string[];
   let palette: Palette;
   if (role === "boss") {
     rows = overlayRows(base, BOSS_TIE);
     palette = { ...BOSS_PAL, k: "#3a2e28", o: OUTLINE, e: "#1c1714", p: "#fbfaf4", L: "#3fb4a8", r: TIE };
   } else {
-    rows = overlayRows(base, artRows(`outfit_${artRole}_${view}_${look.outfit}`));
-    rows = overlayRows(rows, artRows(`hair_${artRole}_${view}_${look.hairStyle}`));
+    rows = overlayRows(base, artRows(`outfit_${artRole}_${ov}_${look.outfit}`));
+    rows = overlayRows(rows, artRows(`hair_${artRole}_${ov}_${look.hairStyle}`));
     palette = lookPalette(look);
   }
   const s = sprite(rows, palette);

@@ -52,6 +52,32 @@ describe("seat draw order", () => {
     expect(o.indexOf("char:boss")).toBeLessThan(o.indexOf("bossDesk"));
   });
 
+  it("a sofa draws its cushions, then every sitter, then its backrest and arms", () => {
+    const sofa = OFFICE_LAYOUT.loungeSeats.filter((s) => s.kind === "sofa");
+    const first = sofa[0];
+    if (!first) throw new Error("no sofa");
+    const mates = sofa.filter((s) => s.tile.y === first.tile.y && s.tile.x >= first.tile.x && s.tile.x < first.tile.x + 3);
+    const chars = mates.slice(0, 2).map((s, i) => ({ ...sitter(`s${i}`, s.tile, "NE"), pose: "sit-idle" as const }));
+    const o = order(chars);
+    const id = `sofa@${first.tile.x},${first.tile.y}`;
+    const back = o.indexOf(`${id}:back`), front = o.indexOf(`${id}:front`);
+    expect(back).toBeGreaterThanOrEqual(0);
+    expect(front).toBeGreaterThan(back);
+    for (const c of chars) {
+      expect(o.indexOf(`char:${c.id}`)).toBeGreaterThan(back);
+      expect(o.indexOf(`char:${c.id}`)).toBeLessThan(front);
+    }
+  });
+
+  it("a bean bag seat wraps its occupant between back and front layers", () => {
+    const bag = OFFICE_LAYOUT.loungeSeats.find((s) => s.kind === "beanBag");
+    if (!bag) throw new Error("no bean bag");
+    const o = order([{ ...sitter("b", bag.tile, "NE"), pose: "sit-idle" }]);
+    const id = `beanBag@${bag.tile.x},${bag.tile.y}`;
+    expect(o.indexOf(`${id}:back`)).toBeLessThan(o.indexOf("char:b"));
+    expect(o.indexOf("char:b")).toBeLessThan(o.indexOf(`${id}:front`));
+  });
+
   it("a walking character is a separate entry sorted by footprint", () => {
     const walker: CharacterView = { ...sitter("v", { x: 20, y: 20 }, "NE"), pose: "walk" };
     expect(order([walker])).toContain("char:v");

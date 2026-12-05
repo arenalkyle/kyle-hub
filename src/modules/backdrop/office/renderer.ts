@@ -6,6 +6,8 @@ import { POSTERS, withBlinds } from "./art/walldecor";
 import { CHAIR_ART, LEATHER_SEAT_Z, SEAT_Z, type ChairKind } from "./art/chairgen";
 import { BOSS_DESK_Z } from "./art/bossgen";
 import { placeholderArt } from "./art/placeholder";
+import { loungeSeatLayers, propArt } from "./art/propgen";
+import { placeTags, type TagBox } from "./tags";
 import { drawList, footprint, pointFootprint, type DepthEntry, type DrawStep, type Footprint } from "./depth";
 import { nameTagRows, TAG_PAL } from "./art/font";
 import {
@@ -14,7 +16,7 @@ import {
   WALL_RIGHT, WALL_RIGHT_CLOCK, WALL_RIGHT_DOOR, WALL_RIGHT_WINDOW,
 } from "./art/tiles";
 import { FLOOR_DARKEST, FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
-import { BUBBLE_ROWS, PAPER_HELD_ROWS } from "./bubble";
+import { BUBBLE_ROWS, PADDLE_FWD_ROWS, PADDLE_UP_ROWS, PAPER_HELD_ROWS } from "./bubble";
 import { bake, sprite, type Palette, type Sprite } from "./pixel";
 import { characterSprite, poseFor, type View } from "./sprites";
 
@@ -95,6 +97,9 @@ const WALLS = {
 const DOORMAT = cachedSprite("doormat", MAT, MAT_PAL);
 const BUBBLE = cachedSprite("bubble", BUBBLE_ROWS, { o: OUTLINE, w: "#ffffff", r: "#d9342b" });
 const PAPER_HELD = cachedSprite("paperHeld", PAPER_HELD_ROWS, { p: "#fbfaf4", q: "#c9c7bd" });
+const PADDLE_PAL = { o: OUTLINE, r: "#d9342b", k: "#6b4528" };
+const PADDLE_UP = cachedSprite("paddleUp", PADDLE_UP_ROWS, PADDLE_PAL);
+const PADDLE_FWD = cachedSprite("paddleFwd", PADDLE_FWD_ROWS, PADDLE_PAL);
 
 function furnitureSprite(name: string): { s: Sprite; art: SpriteArt } {
   const art = FURNITURE_ART[name];
@@ -123,6 +128,8 @@ interface Ctx {
   flickerA: boolean;
   /** Tiles (y * 1000 + x) with a typing character on them. */
   seated: ReadonlySet<number>;
+  /** Blink-rate multiplier for server LEDs (25.2 feeds activity here). */
+  ledRate: number;
 }
 
 type G = CanvasRenderingContext2D;
@@ -141,30 +148,51 @@ function nameTag(name: string): Sprite {
 const seatKey = (x: number, y: number): number => Math.floor(y) * 1000 + Math.floor(x);
 
 /** Kinds drawn per tile from hand-made sprites; everything else is a placeholder box or handled elsewhere. */
-const TILE_ART = new Set<FurnitureKind>(["plant", "bookshelf", "filing", "server", "cooler", "standingDesk"]);
+const TILE_ART = new Set<FurnitureKind>(["plant", "bookshelf", "filing", "cooler", "standingDesk"]);
 /** Kinds with no draw entry of their own (seats and desks are built separately). */
-const NO_ENTRY = new Set<FurnitureKind>(["door", "drop", "rug", "desk", "bossDesk", "bossSeat", "chair", "stool"]);
+const NO_ENTRY = new Set<FurnitureKind>(["door", "drop", "rug", "desk", "bossDesk", "bossSeat", "chair", "stool", "sofa", "beanBag"]);
 /** Seated characters are lifted so their hips rest on the seat cushion. */
 export const SEAT_LIFT = 0;
+/** Seat cushion height (px) at which the sit frames look right with no lift: chair seats are 7. */
+const LOUNGE_SEAT_BASE = 1;
+
+/** Server LEDs: each blinks on its own period (scaled by `rate`); every third one is amber. */
+export function drawLeds(g: G, leds: ReadonlyArray<{ x: number; y: number }>, sx: number, sy: number, now: number, rate: number): void {
+  leds.forEach((p, i) => {
+    const period = (160 + ((i * 97) % 340)) / Math.max(0.1, rate);
+    const on = (Math.floor(now / period) + i * 5) % 3 !== 0;
+    if (!on) return;
+    g.fillStyle = i % 3 === 0 ? "#ffb84a" : "#5dff9a";
+    g.fillRect(Math.round(sx + p.x), Math.round(sy + p.y), 1, 1);
+  });
+}
 
 const placeholderSprites = new Map<string, { s: Sprite; art: SpriteArt } | null>();
 function placeholderSprite(kind: FurnitureKind, w: number, h: number, wall: boolean): { s: Sprite; art: SpriteArt } | undefined {
   const key = `${kind}:${w}x${h}:${wall ? 1 : 0}`;
   let hit = placeholderSprites.get(key);
   if (hit === undefined) {
-    const art = placeholderArt(kind, w, h, wall);
+    const art = propArt(kind, w, h, wall) ?? placeholderArt(kind, w, h, wall);
     hit = art ? { s: sprite(art.rows, art.pal ?? FURN_PAL), art } : null;
     placeholderSprites.set(key, hit);
   }
   return hit ?? undefined;
 }
 
-/** A chair, stool or boss chair: back layer, then its occupant, then the front layer. */
+/** A layer of a seat drawn from art that is not in FURNITURE_ART (lounge seats are generated per placement). */
+interface SeatLayer {
+  key: string;
+  art: SpriteArt;
+}
+
+/** A chair, stool, boss chair, sofa or bean bag: back layer, then its occupants, then the front layer. */
 interface SeatDef {
   x: number;
   y: number;
-  kind: ChairKind;
+  kind: ChairKind | "sofa" | "beanBag";
   dir: Dir;
+  /** Lounge seats: the placement footprint, the seat tiles it holds and its layers. */
+  group?: { fp: Footprint; tiles: number[]; back: SeatLayer; front?: SeatLayer };
   /** Extra lift for the sitter (the boss chair is taller). */
   lift: number;
   sx: number;
@@ -178,6 +206,18 @@ function seatDefs(): SeatDef[] {
     if (!kind) continue;
     const { sx, sy } = project(p.x + 0.5, p.y + 0.5);
     out.push({ x: p.x, y: p.y, kind, dir: p.facing, lift: kind === "leather" ? LEATHER_SEAT_Z - SEAT_Z : 0, sx, sy });
+  }
+  for (const p of OFFICE_LAYOUT.placements) {
+    if (p.kind !== "sofa" && p.kind !== "beanBag") continue;
+    const l = loungeSeatLayers(p.kind, p.w, p.h, p.facing, p.x * 7 + p.y);
+    const id = `${p.kind}:${p.w}x${p.h}:${p.kind === "beanBag" ? (p.x * 7 + p.y) % 4 : 0}`;
+    const { sx, sy } = project(p.x + p.w / 2, p.y + p.h / 2);
+    const tiles: number[] = [];
+    for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) tiles.push(seatKey(x, y));
+    out.push({
+      x: p.x, y: p.y, kind: p.kind, dir: p.facing, lift: l.seatZ - LOUNGE_SEAT_BASE, sx, sy,
+      group: { fp: footprint(p.x, p.y, p.w, p.h), tiles, back: { key: `seat:${id}:back`, art: l.back }, ...(l.front ? { front: { key: `seat:${id}:front`, art: l.front } } : {}) },
+    });
   }
   return out;
 }
@@ -204,9 +244,6 @@ export function buildPropEntries(): Entry[] {
           case "plant": case "bookshelf": case "filing": case "cooler":
             add(id, fp, sx, sy, (g) => drawProp(g, p.kind, sx, sy));
             break;
-          case "server":
-            add(id, fp, sx, sy, (g, c) => drawProp(g, Math.floor(c.now / 500) % 2 === 0 ? "server_a" : "server_b", sx, sy));
-            break;
           case "standingDesk":
             add(id, fp, sx, sy, (g, c) => {
               const on = c.seated.has(seatKey(x + 1, y));
@@ -221,7 +258,11 @@ export function buildPropEntries(): Entry[] {
     const ph = placeholderSprite(p.kind, p.w, p.h, p.y === 0);
     if (!ph) continue;
     const { sx, sy } = project(p.x + p.w / 2, p.y + p.h / 2);
-    add(`${p.kind}@${p.x},${p.y}`, footprint(p.x, p.y, p.w, p.h), sx, sy, (g) => drawArt(g, ph.s, ph.art, sx, sy));
+    const leds = ph.art.points?.leds;
+    add(`${p.kind}@${p.x},${p.y}`, footprint(p.x, p.y, p.w, p.h), sx, sy, (g, c) => {
+      drawArt(g, ph.s, ph.art, sx, sy);
+      if (leds) drawLeds(g, leds, sx, sy, c.now, c.ledRate);
+    });
   }
   for (const d of L.desks) {
     const p = project(d.desk.x + 1, d.desk.y + 0.5);
@@ -246,9 +287,15 @@ export function buildPropEntries(): Entry[] {
 /** Papers sit on the desk top (the old art had them at height 7). */
 const BOSS_PAPER_DY = -(BOSS_DESK_Z - 7);
 
+/** Hand position (column, row) of the right hand in each play frame, per role: the paddle is drawn from it. */
+const PADDLE_HAND = {
+  worker: [{ col: 15, row: 12 }, { col: 15, row: 17 }],
+  intern: [{ col: 11, row: 9 }, { col: 11, row: 13 }],
+} as const;
+
 function charStep(c: CharacterView, lift: number): { step: Step; fp: Footprint; sx: number; sy: number } {
   const { sx, sy } = project(c.x, c.y);
-  const { view, flip } = poseFor(c.dir);
+  const { view, flip } = poseFor(c.dir, c.pose);
   const s = characterSprite(c.role, c.look, view, c.pose, c.frame);
   const bob = c.pose === "walk" && c.frame % 2 === 1 ? -1 : 0;
   const x = sx - Math.floor(s.w / 2);
@@ -260,12 +307,39 @@ function charStep(c: CharacterView, lift: number): { step: Step; fp: Footprint; 
       draw: (g) => {
         drawSprite(g, s, x, y, flip);
         if (c.carrying && c.pose === "walk") drawSprite(g, PAPER_HELD, sx + (flip ? -9 : 5), sy - 12 + bob, flip);
+        if (c.pose === "play") {
+          const f = c.frame % 2;
+          const hand = PADDLE_HAND[c.role === "intern" ? "intern" : "worker"][f] as { col: number; row: number };
+          const pad = f === 0 ? PADDLE_UP : PADDLE_FWD;
+          const hx = flip ? x + s.w - 1 - hand.col : x + hand.col;
+          const px = flip ? hx - pad.w + 1 : hx;
+          drawSprite(g, pad, px, y + hand.row - (f === 0 ? pad.h - 1 : 2), flip);
+        }
       },
     },
   };
 }
 
 const isSitting = (c: CharacterView): boolean => c.pose === "sit-type" || c.pose === "sit-idle";
+
+/** Entry for a lounge seat placement: back layer, its occupants (nearest the camera last), then the front layer. */
+function loungeEntry(seat: SeatDef, group: NonNullable<SeatDef["group"]>, occupants: CharacterView[], used: Set<string>): Entry {
+  const steps: Step[] = [{ id: `${seat.kind}@${seat.x},${seat.y}:back`, draw: (g) => drawLayer(g, group.back, seat.sx, seat.sy) }];
+  for (const who of [...occupants].sort((a, b) => a.x + a.y - (b.x + b.y))) {
+    used.add(who.key);
+    steps.push(charStep(who, SEAT_LIFT + seat.lift).step);
+  }
+  if (group.front) {
+    const front = group.front;
+    steps.push({ id: `${seat.kind}@${seat.x},${seat.y}:front`, draw: (g) => drawLayer(g, front, seat.sx, seat.sy) });
+  }
+  return { fp: group.fp, pri: 0, sx: seat.sx, sy: seat.sy, steps };
+}
+
+function drawLayer(g: G, layer: SeatLayer, sx: number, sy: number): void {
+  const s = cachedSprite(layer.key, layer.art.rows, layer.art.pal ?? FURN_PAL);
+  drawArt(g, s, layer.art, sx, sy);
+}
 
 /** Entries for seats (with the occupant folded in) and for characters that are not sitting on a seat. */
 export function seatAndCharEntries(seats: readonly SeatDef[], snap: OfficeSnapshot, now: number): Entry[] {
@@ -274,9 +348,15 @@ export function seatAndCharEntries(seats: readonly SeatDef[], snap: OfficeSnapsh
   for (const c of snap.chars) if (isSitting(c)) occupant.set(seatKey(c.x, c.y), c);
   const used = new Set<string>();
   for (const seat of seats) {
+    if (seat.group) {
+      const tiles = new Set(seat.group.tiles);
+      out.push(loungeEntry(seat, seat.group, snap.chars.filter((c) => isSitting(c) && tiles.has(seatKey(c.x, c.y))), used));
+      continue;
+    }
     const steps: Step[] = [];
     const id = `${seat.kind}@${seat.x},${seat.y}`;
     const base = `chair:${seat.kind}:${seat.dir}`;
+    if (seat.kind === "sofa" || seat.kind === "beanBag") continue;
     steps.push({ id: `${id}:back`, draw: (g) => drawProp(g, `${base}:back`, seat.sx, seat.sy) });
     let who: CharacterView | undefined;
     if (seat.kind === "leather") {
@@ -550,7 +630,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
 
       const seated = new Set<number>();
       for (const c of snap.chars) if (c.pose === "sit-type") seated.add(seatKey(c.x, c.y));
-      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated };
+      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated, ledRate: 1 };
       for (const st of buildDrawList(props, seats, snap, now, inView)) st.draw(g, ctx);
 
       if (opts.dark) {
@@ -571,20 +651,33 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
 
       const bob = Math.floor((1 + Math.sin(now / 220)) / 2);
       const boss = project(OFFICE_LAYOUT.bossSeat.x + 0.5, OFFICE_LAYOUT.bossSeat.y + 0.5);
+      const tags = new Map<string, Sprite>();
+      const boxes: TagBox[] = [];
       for (const c of snap.chars) {
         const { sx, sy } = project(c.x, c.y);
-        if (!inView(sx, sy)) continue;
-        let top = sy + 2 - (c.role === "intern" ? 21 : 28);
-        if (opts.nameTags) {
-          const t = nameTag(c.name.toUpperCase().replace(/[^A-Z0-9\-_.#]/g, "").slice(0, 12) || "?");
-          top -= t.h + 2;
-          drawSprite(g, t, sx - Math.floor(t.w / 2), top);
-        }
-        if (c.bubble === "!") drawSprite(g, BUBBLE, sx - 3, top - BUBBLE.h - 1 - bob);
+        if (!inView(sx, sy) || !opts.nameTags) continue;
+        const t = nameTag(c.name.toUpperCase().replace(/[^A-Z0-9\-_.#]/g, "").slice(0, 12) || "?");
+        tags.set(c.key, t);
+        const top = sy + 2 - (c.role === "intern" ? 21 : 28) - t.h - 2;
+        boxes.push({ id: c.key, x: sx - Math.floor(t.w / 2), y: top, w: t.w, h: t.h, prio: sy });
       }
       if (opts.nameTags && inView(boss.sx, boss.sy)) {
         const t = nameTag("BOSS");
-        drawSprite(g, t, boss.sx - Math.floor(t.w / 2), boss.sy - 38 - t.h);
+        tags.set("boss", t);
+        boxes.push({ id: "boss", x: boss.sx - Math.floor(t.w / 2), y: boss.sy - 38 - t.h, w: t.w, h: t.h, prio: boss.sy });
+      }
+      const nudge = placeTags(boxes);
+      for (const b of boxes) {
+        const dy = nudge.get(b.id);
+        const t = tags.get(b.id);
+        if (dy !== null && dy !== undefined && t) drawSprite(g, t, b.x, b.y + dy);
+      }
+      for (const c of snap.chars) {
+        const { sx, sy } = project(c.x, c.y);
+        if (!inView(sx, sy) || c.bubble !== "!") continue;
+        const b = boxes.find((q) => q.id === c.key);
+        const top = b ? b.y + (nudge.get(b.id) ?? 0) : sy + 2 - (c.role === "intern" ? 21 : 28);
+        drawSprite(g, BUBBLE, sx - 3, top - BUBBLE.h - 1 - bob);
       }
     },
     resize(width, height) {
