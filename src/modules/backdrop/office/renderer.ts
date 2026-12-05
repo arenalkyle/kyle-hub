@@ -2,11 +2,11 @@ import { OFFICE_LAYOUT, type OfficeSnapshot } from "../../../core/domain/office"
 import { FURNITURE_ART, type SpriteArt } from "./art/furniture";
 import { nameTagRows, TAG_PAL } from "./art/font";
 import {
-  FLOOR_A, FLOOR_B,
+  FLOOR_A, FLOOR_B, MAT,
   WALL_LEFT, WALL_LEFT_WINDOW,
   WALL_RIGHT, WALL_RIGHT_CLOCK, WALL_RIGHT_DOOR, WALL_RIGHT_WINDOW,
 } from "./art/tiles";
-import { FLOOR_DARKEST, FLOOR_PAL, FURN_PAL, OUTLINE, WALL_PAL } from "./art/palette";
+import { FLOOR_DARKEST, FLOOR_PAL, FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
 import { BUBBLE_ROWS, PAPER_HELD_ROWS } from "./bubble";
 import { bake, sprite, type Palette, type Sprite } from "./pixel";
 import { characterSprite, poseFor, type View } from "./sprites";
@@ -29,6 +29,10 @@ const OX = 200;
 const OY = 56;
 /** Wall pieces are 48 px tall; they are drawn so their bottom row sits on the back edge. */
 const WALL_RISE = 47;
+/** Left wall pieces are mirrored and sheared the other way: their bottom edge is 7 px lower at the outer end. */
+const LEFT_WALL_RISE = 46;
+/** The boss sits on his chair (seat about 10 px up), so his sprite is lifted to match. */
+const BOSS_SEAT_LIFT = 10;
 const BOSS_LOOK = { outfit: 0, skin: 0, hairStyle: 0, hairColor: 0 } as const;
 
 /** Iso projection of a floor point (tile units) to base pixels. */
@@ -61,6 +65,7 @@ const WALLS = {
     window: cachedSprite("wlWindow", WALL_LEFT_WINDOW, WALL_PAL),
   },
 } as const;
+const DOORMAT = cachedSprite("doormat", MAT, MAT_PAL);
 const BUBBLE = cachedSprite("bubble", BUBBLE_ROWS, { o: OUTLINE, w: "#ffffff", r: "#d9342b" });
 const PAPER_HELD = cachedSprite("paperHeld", PAPER_HELD_ROWS, { p: "#fbfaf4", q: "#c9c7bd" });
 
@@ -172,7 +177,7 @@ function charEntries(snap: OfficeSnapshot, now: number): Entry[] {
   out.push({
     key: 4,
     pri: 1,
-    draw: (g) => drawSprite(g, bs, bp.sx - Math.floor(bs.w / 2), bp.sy - bs.h + 2),
+    draw: (g) => drawSprite(g, bs, bp.sx - Math.floor(bs.w / 2), bp.sy - bs.h + 2 - BOSS_SEAT_LIFT),
   });
   return out;
 }
@@ -184,7 +189,7 @@ function drawWalls(g: CanvasRenderingContext2D): void {
   }
   for (let y = 0; y < 12; y++) {
     const kind = y === 2 || y === 8 ? WALLS.left.window : WALLS.left.plain;
-    drawSprite(g, kind, OX - 16 * y - 16, OY + 8 * y + 1 - WALL_RISE);
+    drawSprite(g, kind, OX - 16 * y - 16, OY + 8 * y - LEFT_WALL_RISE);
   }
 }
 
@@ -193,6 +198,9 @@ function drawFloor(g: CanvasRenderingContext2D): void {
     const { sx, sy } = project(x, y);
     drawSprite(g, (x + y) % 2 === 0 ? FLOOR.a : FLOOR.b, sx - 16, sy);
   }
+  // doormat in front of the entrance (tile 12, 0)
+  const door = project(12, 0);
+  drawSprite(g, DOORMAT, door.sx - 16, door.sy);
 }
 
 /** Evening lighting: glow spots at monitors, boss monitor and server LEDs. */
@@ -209,8 +217,8 @@ function drawGlows(g: CanvasRenderingContext2D): void {
     const p = project(d.desk.x + 0.65, d.desk.y + 0.2);
     spot(p.sx, p.sy - 27, 14, "rgba(70,150,210,0.45)");
   }
-  const b = project(2.5, 1.5);
-  spot(b.sx, b.sy - 30, 16, "rgba(70,150,210,0.4)");
+  const b = project(2.4, 1.4);
+  spot(b.sx, b.sy - 28, 12, "rgba(70,150,210,0.4)");
   for (const f of OFFICE_LAYOUT.furniture) {
     if (f.kind !== "server") continue;
     const p = project(f.x + 0.5, f.y + 0.5);
@@ -257,7 +265,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       const boss = project(1.5, 2.5);
       for (const c of snap.chars) {
         const { sx, sy } = project(c.x, c.y);
-        let top = sy - 22;
+        let top = sy + 2 - (c.role === "intern" ? 21 : 28);
         if (opts.nameTags) {
           const t = nameTag(c.name.toUpperCase().replace(/[^A-Z0-9\-_.#]/g, "").slice(0, 12) || "?");
           top -= t.h + 2;
@@ -267,7 +275,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       }
       if (opts.nameTags) {
         const t = nameTag("BOSS");
-        drawSprite(g, t, boss.sx - Math.floor(t.w / 2), boss.sy - 24 - t.h);
+        drawSprite(g, t, boss.sx - Math.floor(t.w / 2), boss.sy - 38 - t.h);
       }
     },
     resize(width, height) {

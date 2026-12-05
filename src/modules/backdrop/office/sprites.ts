@@ -95,7 +95,7 @@ export function characterSprite(
   let palette: Palette;
   if (role === "boss") {
     rows = overlayRows(base, BOSS_TIE);
-    palette = { ...BOSS_PAL, o: OUTLINE, e: "#1c1714", p: "#fbfaf4", L: "#3fb4a8", r: TIE };
+    palette = { ...BOSS_PAL, k: "#3a2e28", o: OUTLINE, e: "#1c1714", p: "#fbfaf4", L: "#3fb4a8", r: TIE };
   } else {
     rows = overlayRows(base, artRows(`outfit_${artRole}_${view}_${look.outfit}`));
     rows = overlayRows(rows, artRows(`hair_${artRole}_${view}_${look.hairStyle}`));

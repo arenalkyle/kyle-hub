@@ -125,3 +125,6 @@ export const BOSS_PAL = {
 } as const;
 
 export const TIE = "#b3282d";
+
+/** Doormat under the entrance. */
+export const MAT_PAL: Palette = { R: "#a64b3c", r: "#6e2e25", Y: "#d9a441" };

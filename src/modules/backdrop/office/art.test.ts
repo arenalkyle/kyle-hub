@@ -32,8 +32,8 @@ describe("character art", () => {
         expect(sizes.size).toBe(1);
       }
     }
-    expect(dims(CHAR_ART.worker_SE_walk0 ?? [])).toBe("14x24");
-    expect(dims(CHAR_ART.intern_SE_walk0 ?? [])).toBe("11x19");
+    expect(dims(CHAR_ART.worker_SE_walk0 ?? [])).toBe("16x28");
+    expect(dims(CHAR_ART.intern_SE_walk0 ?? [])).toBe("12x21");
   });
 
   it("overlays match their base size", () => {
@@ -51,9 +51,21 @@ describe("character art", () => {
 
   it("characterSprite returns the art size and a boss variant", () => {
     const look = { outfit: 3, skin: 2, hairStyle: 1, hairColor: 4 };
-    expect(characterSprite("worker", look, "SE", "walk", 1)).toMatchObject({ w: 14, h: 24 });
-    expect(characterSprite("intern", look, "NE", "stand", 0)).toMatchObject({ w: 11, h: 19 });
-    expect(characterSprite("boss", look, "SE", "sit-type", 0)).toMatchObject({ w: 14, h: 24 });
+    expect(characterSprite("worker", look, "SE", "walk", 1)).toMatchObject({ w: 16, h: 28 });
+    expect(characterSprite("intern", look, "NE", "stand", 0)).toMatchObject({ w: 12, h: 21 });
+    expect(characterSprite("boss", look, "SE", "sit-type", 0)).toMatchObject({ w: 16, h: 28 });
+  });
+
+  it("every role, view, pose and frame builds with its palette (no missing slots)", () => {
+    const look = { outfit: 7, skin: 4, hairStyle: 2, hairColor: 5, shirt: "#123456" };
+    const poses = [["walk", 0], ["walk", 3], ["sit-type", 1], ["sit-idle", 0], ["stand", 0], ["hand-over", 0]] as const;
+    for (const role of ["worker", "intern", "boss"] as const) {
+      for (const view of ["SE", "NE"] as const) {
+        for (const [pose, fr] of poses) {
+          expect(() => characterSprite(role, look, view, pose, fr), `${role} ${view} ${pose}`).not.toThrow();
+        }
+      }
+    }
   });
 
   it("maps every facing onto a view and a mirror", () => {

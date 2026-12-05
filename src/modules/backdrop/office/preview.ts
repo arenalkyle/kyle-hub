@@ -65,9 +65,11 @@ function start(): void {
   fit();
   window.addEventListener("resize", fit);
 
-  let cycleStart = performance.now();
+  // `?at=<seconds>` fast-forwards the sim to that point of the cycle before the first frame.
+  const at = Math.max(0, Number(params.get("at") ?? 0) || 0);
+  let cycleStart = performance.now() - at * 1000;
   let next = 0;
-  const frame = (now: number): void => {
+  const advance = (now: number): void => {
     if (now - cycleStart >= CYCLE_S * 1000) {
       cycleStart += CYCLE_S * 1000;
       next = 0;
@@ -78,6 +80,11 @@ function start(): void {
       next += 1;
     }
     sim.tick(now);
+  };
+  for (let ms = 0; ms < at * 1000; ms += 100) advance(cycleStart + ms);
+  const frame = (): void => {
+    const now = performance.now();
+    advance(now);
     renderer.draw(sim.snapshot(), now);
     window.setTimeout(() => requestAnimationFrame(frame), 33);
   };
