@@ -3,7 +3,7 @@ import { normalizeFps } from "../../../core/domain/fps";
 import { OfficeSim } from "../../../core/domain/office";
 import { createOfficeBridge } from "./bridge";
 import { attachCameraControls } from "./controls";
-import { createOfficeRenderer, type Camera } from "./renderer";
+import { CAMERA_VERSION, createOfficeRenderer, type Camera } from "./renderer";
 
 export interface OfficeMountOptions {
   /** Read live: the backdrop's `office.nameTags` setting. */
@@ -17,14 +17,16 @@ const CAMERA_KEY = "kyle-hub:office-camera";
 function loadCamera(): Partial<Camera> {
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(CAMERA_KEY) ?? "null");
-    return raw && typeof raw === "object" ? (raw as Partial<Camera>) : {};
+    if (!raw || typeof raw !== "object") return {};
+    // another room size or camera model: start from the default view
+    return (raw as { ver?: unknown }).ver === CAMERA_VERSION ? (raw as Partial<Camera>) : {};
   } catch {
     return {};
   }
 }
 function saveCamera(cam: Camera): void {
   try {
-    window.localStorage.setItem(CAMERA_KEY, JSON.stringify(cam));
+    window.localStorage.setItem(CAMERA_KEY, JSON.stringify({ ver: CAMERA_VERSION, ...cam }));
   } catch {
     // storage full or blocked: the camera just is not remembered
   }

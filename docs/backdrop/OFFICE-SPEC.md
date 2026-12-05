@@ -23,7 +23,7 @@ The room is two layers plus a derived mask (`src/core/domain/office/layout.ts`, 
    | `b` | boss-office dark wood |
    | `r` | rug (decal area) |
 
-2. **Placement list**: typed objects `{ kind, x, y, w, h, facing }`; the footprint is `x..x+w-1`, `y..y+h-1`. Kinds: `plant bookshelf filing server cooler door bossDesk bossSeat drop desk chair stool standingDesk` plus v2 kinds (`sofa beanBag coffeeTable tv pingPong arcade foosball vending coffeeMachine fridge whiteboard reception rug`, placeholder art until phase 24).
+2. **Placement list**: typed objects `{ kind, x, y, w, h, facing }`; the footprint is `x..x+w-1`, `y..y+h-1`. Kinds: `plant bookshelf filing server cooler door bossDesk bossSeat drop desk chair stool standingDesk` plus v2 kinds (`sofa beanBag coffeeTable tv pingPong arcade foosball vending coffeeMachine fridge whiteboard reception rug copier printer crt tower corkBoard`, placeholder art until phase 24).
 3. **Blocked mask** (derived): every tile of every placement is blocked except `door`, `drop`, `chair`, `stool` and `rug`; plus the `sealed` rects; plus everything outside the grid.
 
 Also derived: `zones` (`boss open lounge games kitchen entrance`, `zoneAt(x, y)`), `desks`, `standing`, `pois` (access tile = walkable tile on the `+y` side of an item, facing `NE`; kinds `bookshelf filing server cooler vending coffee fridge`), `loungeSeats` (one per `sofa`/`beanBag` tile, with the direction the sitter faces), `pingPong` (table rect and the two player tiles at its ends), `plantSpots`, `furniture` (per-tile expansion of the placements, for the renderer).
@@ -32,39 +32,23 @@ Also derived: `zones` (`boss open lounge games kitchen entrance`, `zoneAt(x, y)`
 
 A `desk` placement is 2x1 with `facing: "NE" | "SW"`. `NE`: the seat is south of the desk (`(x, y + 1)`), the stool at `(x + 1, y + 1)`, and the sitter faces `NE`. `SW`: seat at `(x, y - 1)`, stool at `(x + 1, y - 1)`, sitter faces `SW`. `chair` and `stool` placements are derived from each desk. A pod of 2 is a `SW` desk on row `y` stacked on a `NE` desk on row `y + 1` (monitors meet in the middle); a pod of 4 is two such pairs side by side. `Desk` carries `facing`, `seatDir`, `seat` and `stool`; the sim takes the seat direction from `seatDir`.
 
-### Current room (32x20, to be replaced by the 56x40 map in 23.2)
+### Room map (58x40)
 
-```
-    x 01234567890123456789012345678901
-y0    PKKKK.FF..P.....D.....P.RRRR.W.P
-y1    ..B.............................
-y2    .bBM............................
-y3    ..B.............................
-y4    ................................
-y5    ................................
-y6    s.......dd...dd...dd...dd...dd..
-y7    s.......wi...wi...wi...wi...wi..
-y8    s...............................
-y9    s...............................
-y10   s...............................
-y11   s.......dd...dd...dd...dd...dd..
-y12   s.......wi...wi...wi...wi...wi..
-y13   s...............................
-y14   ................................
-y15   ................................
-y16   ........dd...dd...dd...dd...dd..
-y17   ........wi...wi...wi...wi...wi..
-y18   ................................
-y19   P.......P.......P.......P......P
-```
+`bigOffice()` in `layout.ts`. x grows to the lower right along the back wall, y to the lower left along the left wall. The back wall is `y = 0`.
 
-This picture is documentation of the placements in `currentOffice()` (plants `P`, bookshelves `K` as one 4x1, filing `F` 2x1, servers `R` 4x1, cooler `W`, door `D`, boss desk `B` 1x3 at `(2, 1)`, boss seat `b`, drop `M`, `dd` desks facing `NE` with `w` chair and `i` stool derived, standing desks `s`). Floor: boss wood at `x 0..4, y 1..3`, kitchen tile at `x 28..30, y 1..2`, wood elsewhere.
+| Zone | Rect (x, y, w, h) | Contents |
+|---|---|---|
+| boss office (`b` floor) | 0, 0, 12x9 | boss desk `(3,3) 1x3`, boss seat `(2,4)`, drop `(4,4)`, bookshelf `(4..7,0)`, filing, sofa `(7,7)`, plants. Sealed: `0,0,3x9` (nothing west of the desk is reachable) |
+| entrance | 24, 0, 14x8 | door `(30,0)` (spawn `(30,-1)`), reception desk `(32,3) 5x1`, rug, plants |
+| back wall | y = 0 | whiteboard `(14,0)`, cork board `(19,0)`, filing `(22,0)`, server closet `(38..41,0)`, filing `(43,0)` |
+| kitchenette (`t`) | 46, 0, 12x7 | coffee machine `(47,0)`, vending `(49,0) 2x1`, fridge `(52,0)`, cooler `(56,0)`, counter `(48,3) 4x1` |
+| lounge (`c`, rug `r`) | 0, 10, 14x14 | two wall TVs `(2,11)`, `(8,11)` facing SW; sofas `(2,16)`, `(8,16)` facing NE (12 seats with 4 bean bags `(1|5|7|12, 19)`), coffee tables, cooler |
+| games corner | 0, 24, 14x16 | ping-pong tables `(3,27)`, `(3,33)` (3x2, players at the ends), arcades `(11,25|27|29)`, foosball `(9,33)`, `(9,36)` |
+| open plan | middle | 8 pods of 4 (32 desks) at x = 16, 24, 32, 40 and y = 14, 23: SW desk row on `y`, NE desk row on `y + 1`; 8 standing desks at `(16 + 2i, 34)`; overflow area `16,36,28x3` |
+| old tech (east) | x 46..57, y 10..38 | copier, printers, filing, CRTs, beige towers, server rack `(47,24)`, boards |
 
-- Desks in reading order (rows `y = 6, 11, 16`, columns `x = 8, 13, 18, 23, 28`) are worker desks 0..14. Seat of desk `(x, y)` is `(x, y + 1)`; its intern stool is `(x + 1, y + 1)`.
-- Standing slots 0..7: desks `(0, 6..13)`, stand tiles `(1, 6..13)`. Floor overflow stands in `x = 2..5, y = 4..14`.
-- Points of interest: bookshelves `(3,1) (4,1)` (the access tile `(1,1)` is sealed), filing `(6,1) (7,1)`, servers `(24,1) .. (27,1)`, cooler `(29,1)`. Plants are decoration only.
-- **Boss office**: the boss sits at `(1, 2)`; the rect `x 0..1, y 1..3` behind the desk is `sealed` (blocked for pathing). The only reachable tile is the drop point `(3, 2)` in front of the desk; deliverers path to it and back out. Tests: no walkable tile behind the boss desk (flood fill from the drop point), and the sim never steps there while wandering or delivering.
-- Walls get a couple of windows and a wall clock (decoration).
+Worker cap is 24 and intern cap 24, so desks and stools never run out; standing slots and overflow exist for smaller rooms (the sim takes an optional `layout` for tests).
+
 
 ## Domain (`src/core/domain/office/`, pure, no DOM)
 
@@ -122,6 +106,13 @@ snapshot(): OfficeSnapshot
 - Name tags: a bitmap 3x5 or 5x7 pixel font (A–Z, 0–9, `- _ . #`), upper-cased, max 12 chars, on a dark rounded plate above the head; toggleable.
 - Bubble `!`: a small white speech bubble with a red `!`, bobbing.
 - Never interactive: the canvas has `pointer-events: none`.
+
+### Camera and static layer (23.2)
+
+- Default zoom: smallest whole zoom at which the room (`ROOM_W` x `ROOM_H` base px) is at least as wide as the canvas. Zoom steps: 0.5, 0.75, 1, 2..8; steps below "whole room visible" are not offered. Panning is clamped so the view stays inside the room (centred on an axis where the room is smaller). Stored camera (`kyle-hub:office-camera`) carries `ver` (`CAMERA_VERSION` = camera model + room size) and is ignored on mismatch.
+- Floor, walls and doormat are baked once at base scale into an offscreen canvas (invalidated only if the layout changes; lighting is not baked in). Props stay depth-sorted entries with characters (a baked prop layer would break occlusion), but are built once, culled to the view, and use cached bitmaps. Evening pools are baked per brightness.
+- Placeholder v2 kinds: `art/placeholder.ts` (`PLACEHOLDER_LOOKS`, `placeholderBitmap`).
+- Preview flags: `?load=48` (24 workers + 24 interns), `?perf=1` (120 frames, average in the page title).
 
 ## Preview (`npm run office:preview`)
 

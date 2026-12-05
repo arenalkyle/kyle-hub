@@ -59,6 +59,8 @@ export interface OfficeSnapshot {
 export interface OfficeOptions {
   /** Local day key for the daily paper reset; defaults to the local date of `nowMs`. */
   dayKey?: (nowMs: number) => string;
+  /** Room to simulate; defaults to the shipped office (tests pass small rooms). */
+  layout?: Layout;
 }
 
 const CAP = 24;
@@ -130,7 +132,7 @@ const localDayKey = (nowMs: number): string => {
  */
 export class OfficeSim {
   private readonly chars = new Map<string, Character>();
-  private readonly layout: Layout = OFFICE_LAYOUT;
+  private readonly layout: Layout;
   private readonly dayKey: (nowMs: number) => string;
   private now = 0;
   private last: number | undefined;
@@ -141,6 +143,7 @@ export class OfficeSim {
 
   constructor(opts: OfficeOptions = {}) {
     this.dayKey = opts.dayKey ?? localDayKey;
+    this.layout = opts.layout ?? OFFICE_LAYOUT;
   }
 
   contextStarted(e: ContextStartedEvent): void {
@@ -365,13 +368,10 @@ export class OfficeSim {
   }
 
   private overflowTile(c: Character): Tile {
-    const area: Tile[] = [];
-    for (let y = 4; y <= 14; y++) {
-      for (let x = 2; x <= 5; x++) if (!this.layout.blocked(x, y)) area.push({ x, y });
-    }
+    const area = this.layout.overflow;
     const free = area.filter((t) => this.isFree(t));
     const pool = free.length > 0 ? free : area;
-    return pool[Math.floor(c.rng() * pool.length)] ?? { x: 1, y: 4 };
+    return pool[Math.floor(c.rng() * pool.length)] ?? this.layout.door;
   }
 
   private restingPose(c: Character): CharPose {

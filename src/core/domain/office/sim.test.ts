@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OFFICE_LAYOUT } from "./layout";
+import { OFFICE_LAYOUT, buildLayout, place } from "./layout";
 import { OfficeSim, type CharacterView, type OfficeOptions } from "./sim";
 
 /** Drives the sim with 100 ms ticks on a fake clock. */
@@ -47,10 +47,39 @@ const one = (sim: OfficeSim, id: string): CharacterView => {
 const at = (c: CharacterView | undefined, x: number, y: number): boolean =>
   c !== undefined && c.x === x && c.y === y;
 const seatCentre = (i: number): [number, number] => {
-  const seats = [7, 12, 17].flatMap((y) => [8, 13, 18, 23, 28].map((x) => [x, y] as const));
-  const s = seats[i] ?? [0, 0];
-  return [s[0] + 0.5, s[1] + 0.5];
+  const s = OFFICE_LAYOUT.desks[i]?.seat ?? { x: 0, y: 0 };
+  return [s.x + 0.5, s.y + 0.5];
 };
+const FIRST = seatCentre(0);
+const STOOL0 = { x: (OFFICE_LAYOUT.desks[0]?.stool.x ?? 0) + 0.5, y: (OFFICE_LAYOUT.desks[0]?.stool.y ?? 0) + 0.5 };
+const poiCentre = (kind: string, from = OFFICE_LAYOUT.desks[0]?.seat ?? { x: 0, y: 0 }): [number, number] => {
+  const t = OFFICE_LAYOUT.pois
+    .filter((p) => p.kind === kind)
+    .sort((a, b) => Math.abs(a.tile.x - from.x) + Math.abs(a.tile.y - from.y) - Math.abs(b.tile.x - from.x) - Math.abs(b.tile.y - from.y))[0];
+  return [(t?.tile.x ?? 0) + 0.5, (t?.tile.y ?? 0) + 0.5];
+};
+
+/** A 20x14 room: 2 desks (one SW, one NE), 2 standing desks, a filing cabinet near the first desk. */
+const SMALL = buildLayout({
+  floor: Array.from({ length: 14 }, () => ".".repeat(20)),
+  placements: [
+    place("bossDesk", 3, 1, 1, 3),
+    place("bossSeat", 2, 2, 1, 1, "SE"),
+    place("drop", 4, 2, 1, 1, "NW"),
+    place("door", 10, 0),
+    place("filing", 8, 0, 2, 1),
+    place("desk", 8, 6, 2, 1, "SW"),
+    place("desk", 8, 7, 2, 1, "NE"),
+    place("standingDesk", 14, 6),
+    place("standingDesk", 14, 8),
+  ],
+  zones: [],
+  sealed: [{ x: 0, y: 0, w: 3, h: 5 }],
+  door: { x: 10, y: 0 },
+  drop: { x: 4, y: 2 },
+  overflow: { x: 12, y: 11, w: 4, h: 2 },
+});
+const SMALL_FIRST: [number, number] = [8.5, 5.5];
 
 describe("OfficeSim seating", () => {
   it("seeds a worker straight into the first desk", () => {
@@ -58,7 +87,7 @@ describe("OfficeSim seating", () => {
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.tick(0.1);
     const c = one(h.sim, "a");
-    expect([c.x, c.y, c.dir, c.pose]).toEqual([8.5, 7.5, "NE", "sit-idle"]);
+    expect([c.x, c.y, c.dir, c.pose]).toEqual([FIRST[0], FIRST[1], "SW", "sit-idle"]);
   });
 
   it("walks in, tours one or two stops, then sits at a desk", () => {
@@ -69,31 +98,41 @@ describe("OfficeSim seating", () => {
     let toured = false;
     const ok = h.until(() => {
       const c = one(h.sim, "a");
-      if (c.x >= 13 && c.y <= 2) toured = true;
-      return at(c, 8.5, 7.5) && c.pose === "sit-idle";
+      if (c.y <= 2 && c.x >= 20) toured = true;
+      return at(c, ...FIRST) && c.pose === "sit-idle";
     }, 90);
     expect(ok).toBe(true);
     expect(toured).toBe(true);
   });
 
-  it("fills desks, then standing slots, then floor overflow", () => {
-    const h = harness();
-    for (let i = 0; i < 15; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
+  it("fills desks (SW and NE), then standing slots, then floor overflow", () => {
+    const h = harness({ layout: SMALL });
+    h.sim.contextStarted({ id: "w0", name: "w", seeded: true });
+    h.sim.contextStarted({ id: "w1", name: "w", seeded: true });
     h.tick(0.1);
-    for (let i = 0; i < 15; i++) expect(at(one(h.sim, `w${i}`), ...seatCentre(i))).toBe(true);
+    expect(one(h.sim, "w0")).toMatchObject({ x: 8.5, y: 5.5, dir: "SW" });
+    expect(one(h.sim, "w1")).toMatchObject({ x: 8.5, y: 8.5, dir: "NE" });
     h.sim.contextStarted({ id: "s0", name: "s", seeded: true });
     h.tick(0.1);
-    expect(at(one(h.sim, "s0"), 1.5, 6.5)).toBe(true);
+    expect(at(one(h.sim, "s0"), 15.5, 6.5)).toBe(true);
     expect(one(h.sim, "s0").pose).toBe("stand");
-    for (let i = 1; i < 8; i++) h.sim.contextStarted({ id: `s${i}`, name: "s", seeded: true });
+    h.sim.contextStarted({ id: "s1", name: "s", seeded: true });
     h.sim.contextStarted({ id: "o1", name: "o", seeded: true });
     h.tick(0.1);
     const o = one(h.sim, "o1");
-    expect(o.x).toBeGreaterThanOrEqual(2.5);
-    expect(o.x).toBeLessThanOrEqual(5.5);
-    expect(o.y).toBeGreaterThanOrEqual(4.5);
-    expect(o.y).toBeLessThanOrEqual(14.5);
+    expect(SMALL.overflow.some((t) => t.x + 0.5 === o.x && t.y + 0.5 === o.y)).toBe(true);
     expect(o.pose).toBe("stand");
+  });
+
+  it("seats 24 workers and 24 interns in the shipped office", () => {
+    const h = harness();
+    for (let i = 0; i < 24; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
+    for (let i = 0; i < 24; i++) h.sim.subagentStarted({ id: `s${i}`, parentId: `w${i}`, name: "s" });
+    h.tick(60);
+    const chars = h.sim.snapshot().chars;
+    expect(chars.length).toBe(48);
+    expect(new Set(chars.map((c) => `${c.x},${c.y}`)).size).toBe(48);
+    expect(chars.every((c) => c.pose.startsWith("sit"))).toBe(true);
   });
 });
 
@@ -114,13 +153,13 @@ describe("OfficeSim poses and bubbles", () => {
   });
 
   it("uses the stand pose at standing slots", () => {
-    const h = harness();
-    for (let i = 0; i < 16; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
+    const h = harness({ layout: SMALL });
+    for (let i = 0; i < 3; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
     h.tick(0.1);
-    expect(one(h.sim, "w15").pose).toBe("stand");
-    h.sim.setActivity({ id: "w15", activity: "working" });
+    expect(one(h.sim, "w2").pose).toBe("stand");
+    h.sim.setActivity({ id: "w2", activity: "working" });
     h.tick(0.1);
-    expect(one(h.sim, "w15").pose).toBe("sit-type");
+    expect(one(h.sim, "w2").pose).toBe("sit-type");
   });
 });
 
@@ -130,8 +169,8 @@ describe("OfficeSim trips and wandering", () => {
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.tick(0.1);
     h.sim.access({ id: "a", kind: "read" });
-    expect(h.until(() => at(one(h.sim, "a"), 4.5, 1.5) && one(h.sim, "a").pose === "stand", 10)).toBe(true);
-    expect(h.until(() => at(one(h.sim, "a"), 8.5, 7.5) && one(h.sim, "a").pose === "sit-idle", 20)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), ...poiCentre("bookshelf")) && one(h.sim, "a").pose === "stand", 10)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), ...FIRST) && one(h.sim, "a").pose === "sit-idle", 20)).toBe(true);
   });
 
   it("search sends a seated worker to the nearest filing cabinet", () => {
@@ -139,16 +178,16 @@ describe("OfficeSim trips and wandering", () => {
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.tick(0.1);
     h.sim.access({ id: "a", kind: "search" });
-    expect(h.until(() => at(one(h.sim, "a"), 7.5, 1.5) && one(h.sim, "a").pose === "stand", 10)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), ...poiCentre("filing")) && one(h.sim, "a").pose === "stand", 10)).toBe(true);
   });
 
   it("ignores writes and access within 8 s of the last trip", () => {
-    const h = harness();
+    const h = harness({ layout: SMALL });
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.tick(0.1);
     h.sim.access({ id: "a", kind: "write" });
     h.tick(1);
-    expect(at(one(h.sim, "a"), 8.5, 7.5)).toBe(true);
+    expect(at(one(h.sim, "a"), ...SMALL_FIRST)).toBe(true);
     h.sim.access({ id: "a", kind: "search" });
     const t0 = h.now;
     h.until(() => one(h.sim, "a").pose === "stand", 10);
@@ -156,7 +195,7 @@ describe("OfficeSim trips and wandering", () => {
     expect(h.now - t0).toBeLessThan(8000);
     h.sim.access({ id: "a", kind: "search" });
     h.tick(0.5);
-    expect(at(one(h.sim, "a"), 8.5, 7.5)).toBe(true);
+    expect(at(one(h.sim, "a"), ...SMALL_FIRST)).toBe(true);
     h.tickTo(t0 + 8500);
     h.sim.access({ id: "a", kind: "search" });
     h.tick(0.3);
@@ -170,7 +209,7 @@ describe("OfficeSim trips and wandering", () => {
     let away = false;
     for (let i = 0; i < 1300; i++) {
       h.tick(0.1);
-      if (!at(one(h.sim, "a"), 8.5, 7.5)) away = true;
+      if (!at(one(h.sim, "a"), ...FIRST)) away = true;
     }
     expect(away).toBe(false);
 
@@ -179,7 +218,7 @@ describe("OfficeSim trips and wandering", () => {
     let left = false;
     for (let t = 0; t < 1300; t++) {
       idle.tick(0.1);
-      if (!at(one(idle.sim, "b"), 8.5, 7.5)) left = true;
+      if (!at(one(idle.sim, "b"), ...FIRST)) left = true;
     }
     expect(left).toBe(true);
   });
@@ -212,7 +251,7 @@ describe("OfficeSim context end", () => {
     expect(one(h.sim, "a").carrying).toBe(true);
     expect(one(h.sim, "a").key).toBe("a#1");
     expect(h.until(() => one(h.sim, "a").pose === "hand-over", 10)).toBe(true);
-    expect(at(one(h.sim, "a"), 3.5, 2.5)).toBe(true);
+    expect(at(one(h.sim, "a"), OFFICE_LAYOUT.drop.x + 0.5, OFFICE_LAYOUT.drop.y + 0.5)).toBe(true);
     expect(one(h.sim, "a").dir).toBe("NW");
     expect(h.sim.snapshot().boss.pose).toBe("receive");
     expect(h.until(() => h.sim.snapshot().boss.papers === 1, 3)).toBe(true);
@@ -269,7 +308,7 @@ describe("OfficeSim interns", () => {
     const h = harness();
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.sim.subagentStarted({ id: "s1", parentId: "a", name: "S" });
-    expect(h.until(() => at(one(h.sim, "s1"), 9.5, 7.5) && one(h.sim, "s1").pose.startsWith("sit"), 40)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "s1"), STOOL0.x, STOOL0.y) && one(h.sim, "s1").pose.startsWith("sit"), 40)).toBe(true);
     h.sim.subagentEnded({ id: "s1" });
     h.tick(0.1);
     expect(one(h.sim, "s1")).toMatchObject({ pose: "hand-over", dir: "NW" });
@@ -284,7 +323,7 @@ describe("OfficeSim interns", () => {
     h.until(() => one(h.sim, "s1").pose.startsWith("sit"), 40);
     h.sim.contextEnded({ id: "a" });
     h.tick(5);
-    expect(at(one(h.sim, "s1"), 9.5, 7.5)).toBe(true);
+    expect(at(one(h.sim, "s1"), STOOL0.x, STOOL0.y)).toBe(true);
     expect(one(h.sim, "s1").pose).toBe("sit-type");
     expect(h.until(() => h.sim.snapshot().boss.papers === 1, 30)).toBe(true);
     h.sim.subagentEnded({ id: "s1" });

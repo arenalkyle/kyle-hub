@@ -4,7 +4,8 @@ import { createOfficeRenderer } from "./renderer";
 
 /**
  * Standalone preview: runs the real sim and renderer on a scripted loop that repeats forever.
- * Query flags: `?dark=1` evening lighting, `?bright=0..1` evening light level, `?names=0` hides name tags.
+ * Query flags: `?load=48` seeds that many characters (half workers, half interns) instead of the script,
+ * `?perf=1` times 120 frames and prints the average in the page title, `?dark=1` evening lighting, `?bright=0..1` evening light level, `?names=0` hides name tags.
  * Drag to pan, wheel to zoom, double-click to reset the view.
  */
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
@@ -22,7 +23,13 @@ interface Step {
 function script(): Step[] {
   const name = (): string => pick(NAMES);
   const colour = (): string => pick(COLOURS);
+  // extra seeded workers so the big room is not empty: some working, some idle (they drift to the lounge in 25.x)
+  const extra = "efghjklmnpqr".split("").map((id, i): Step[] => [
+    { t: 0, run: (s) => s.contextStarted({ id, name: name(), color: colour(), seeded: true }) },
+    ...(i % 3 === 2 ? [] : [{ t: 0.1, run: (s: OfficeSim) => s.setActivity({ id, activity: "working" }) }]),
+  ]).flat();
   return [
+    ...extra,
     { t: 0, run: (s) => s.contextStarted({ id: "a", name: name(), color: colour(), seeded: true }) },
     { t: 0, run: (s) => s.contextStarted({ id: "b", name: name(), color: colour(), seeded: true }) },
     { t: 0.1, run: (s) => s.setActivity({ id: "a", activity: "working" }) },
@@ -61,7 +68,17 @@ function start(): void {
   });
   attachCameraControls(canvas, renderer);
   const sim = new OfficeSim();
-  const steps = script();
+  const load = Math.min(48, Math.max(0, Number(params.get("load") ?? 0) || 0));
+  const steps = load > 0 ? [] : script();
+  for (let i = 0; i < load; i++) {
+    const id = `l${i}`;
+    if (i % 2 === 0) {
+      sim.contextStarted({ id, name: pick(NAMES), color: pick(COLOURS), seeded: true });
+      sim.setActivity({ id, activity: "working" });
+    } else {
+      sim.subagentStarted({ id, parentId: `l${i - 1}`, name: "scout" });
+    }
+  }
   const fit = (): void => {
     const dpr = window.devicePixelRatio || 1;
     renderer.resize(window.innerWidth * dpr, window.innerHeight * dpr);
@@ -86,6 +103,20 @@ function start(): void {
     sim.tick(now);
   };
   for (let ms = 0; ms < at * 1000; ms += 100) advance(cycleStart + ms);
+  if (params.get("perf") === "1") {
+    const t0 = performance.now();
+    const n = 120;
+    for (let i = 0; i < n; i++) {
+      const now = performance.now();
+      advance(now);
+      renderer.draw(sim.snapshot(), now);
+    }
+    const ms = (performance.now() - t0) / n;
+    const res = `perf ${ms.toFixed(2)} ms/frame (${canvas.width}x${canvas.height}, ${sim.snapshot().chars.length} chars)`;
+    document.title = res;
+    console.log(res);
+    document.body.append(Object.assign(document.createElement("pre"), { id: "perf", textContent: res }));
+  }
   const frame = (): void => {
     const now = performance.now();
     advance(now);
@@ -95,4 +126,8 @@ function start(): void {
   requestAnimationFrame(frame);
 }
 
-start();
+try { start(); } catch (e) { document.body.append(Object.assign(document.createElement("pre"), { id: "err", textContent: String(e instanceof Error ? e.stack : e) })); }
+window.addEventListener("error", (e) => {
+  document.title = `error: ${e.message}`;
+  document.body.append(Object.assign(document.createElement("pre"), { id: "err", textContent: `${e.message}\n${e.error?.stack ?? ""}` }));
+});
