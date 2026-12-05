@@ -287,6 +287,7 @@ export class OfficeSim {
       goto(this.layout.drop),
       run(() => {
         c.dir = "NW";
+        this.receivingUntil = this.now + HANDOVER_S * 1000;
       }),
       ...pause(c, HANDOVER_S, "hand-over"),
       run(() => this.deliver(c)),
@@ -298,7 +299,6 @@ export class OfficeSim {
   private deliver(c: Character): void {
     this.rollDay(this.now);
     this.papersToday += 1;
-    this.receivingUntil = this.now + HANDOVER_S * 1000;
     c.carrying = false;
   }
 

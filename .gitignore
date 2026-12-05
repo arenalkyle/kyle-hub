@@ -5,3 +5,4 @@ bin/*.js
 .env.local
 *.log
 .claude/worktrees/
+dist-preview/

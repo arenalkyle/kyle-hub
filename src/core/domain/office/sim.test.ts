@@ -197,8 +197,8 @@ describe("OfficeSim context end", () => {
     expect(h.until(() => one(h.sim, "a").pose === "hand-over", 10)).toBe(true);
     expect(at(one(h.sim, "a"), 3.5, 2.5)).toBe(true);
     expect(one(h.sim, "a").dir).toBe("NW");
-    expect(h.until(() => h.sim.snapshot().boss.papers === 1, 3)).toBe(true);
     expect(h.sim.snapshot().boss.pose).toBe("receive");
+    expect(h.until(() => h.sim.snapshot().boss.papers === 1, 3)).toBe(true);
     expect(h.until(() => h.sim.snapshot().chars.length === 0, 30)).toBe(true);
     expect(h.sim.snapshot().boss).toEqual({ pose: "type", papers: 1 });
   });
