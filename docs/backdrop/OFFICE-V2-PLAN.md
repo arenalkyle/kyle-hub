@@ -25,6 +25,9 @@ The Command Center becomes the office. The room fills most of the screen on ultr
    - shrink **Triage / Running / Needs attention / Queue** to small items over the room, or mostly remove them
    - work **Spend** into the room's design.
 8. It should look interactive, not like a bland board.
+9. Seated characters draw in front of their chair: the whole body shows over the chair instead of sitting in it.
+10. Some objects look see-through: you can see the outline lines of neighbouring objects through them.
+11. Agents must not walk behind the boss's desk.
 
 ## Design decisions (settled; change them only with the user)
 
@@ -88,6 +91,22 @@ The Command Center becomes the office. The room fills most of the screen on ultr
 | Plants | Rustle animation. |
 | Radiator / desk lamp / CRT | Small idle animation toggles (lamp on/off, CRT static). |
 
+## Visual bugs in the current build (fix in 24.1 / 23.1)
+
+- **Seated characters sit in front of the chair.** Today the chair and the character are separate depth entries keyed on footprint centre, and the character (`pri: 1`) always draws after the chair at an equal key.
+  - Fix: split each chair or sofa sprite into a **back layer** (seat and backrest behind the body) and a **front layer** (armrests and the front of the seat that cover the hips and legs). Draw back layer → character → front layer as one grouped entry while the seat is occupied.
+  - For NE-facing seats the backrest is in front of the body (camera side). For SW-facing seats (`sit-front`) the backrest is behind it.
+  - The desk also needs to cover the legs of a character seated at a north-side desk.
+  - Add a render test that checks the order of draws for an occupied seat.
+- **Objects look see-through, showing neighbours' outline lines.** Two likely causes; check both:
+  1. **Depth sort for multi-tile objects.** The current key is `x + y` of the footprint centre, which is wrong for 2- and 3-tile objects: a 2x1 desk can sort behind a 1x1 prop that is in front of its far end. Replace it with an iso sort over footprints: A draws before B if A's max x ≤ B's min x or A's max y ≤ B's min y, then topological order, with the old key as a tie-break.
+  2. **Outlines drawn outside the sprite's own footprint.** `deskgen`'s silhouette outline adds a 1 px ring outside the box, and the ASCII art has `o` pixels hanging past the footprint, so they land over neighbours drawn later. Keep outlines inside each sprite's own silhouette.
+  - Also check there are no partly transparent palette entries (`#rrggbbaa`) on solid objects, and that the evening `multiply` / `lighter` passes don't add halos. Check by eye in the preview with objects packed tight (pods) at 3x zoom.
+- **Agents walk behind the boss's desk.** Tiles `x = 0..1, y = 1..3` (between the back wall and the boss desk, around the boss seat) are walkable today.
+  - In the v2 layout the boss office is its own zone. Everything behind the boss desk is blocked for pathing.
+  - The only reachable tile is the drop point in front of the desk. Deliverers path to it and back out through the office door.
+  - Add a layout test that no walkable tile lies behind the boss desk, and a sim test that wandering and deliveries never step there.
+
 ## Character behaviour additions (core/domain sim)
 
 - **Lounge.**
@@ -134,6 +153,7 @@ Each sub-phase is about half a context of work, has one sub-agent, and is one Li
 - **23.1 Layout model** (Sonnet)
   - Floor-material map + placement list + derived blocked mask, multi-tile footprints, desk facing (seat side, sit direction), zones, lounge seats, ping-pong spots, POIs.
   - Rewrite `layout.ts` and its tests; keep `Layout`'s existing fields so `sim.ts` changes stay small.
+  - Boss office zone: block everything behind the boss desk; only the drop point is reachable (tests).
   - Spec update.
 - **23.2 Big room + camera + static-layer cache** (Sonnet)
   - The ~56x40 map with all zones (placeholder art allowed for new kinds: coloured iso boxes from `deskgen`'s box helper).
@@ -142,7 +162,8 @@ Each sub-phase is about half a context of work, has one sub-agent, and is one Li
 
 ### Phase 24 — Office v2 art
 
-- **24.1 Desks, boss office, floor** (Sonnet)
+- **24.1 Desks, boss office, floor, render fixes** (Sonnet)
+  - Render fixes first: footprint-based iso depth sort, chair back/front layers with grouped seated draws, outlines kept inside each sprite (see "Visual bugs").
   - Generalise `art/deskgen.ts` into an iso prop kit (boxes, panels, screens, cylinders-as-octagons).
   - Desk pods for both facings: back-of-monitor view for SW desks, cable trays, desk dividers between facing desks.
   - Executive boss desk (L-shape, leather chair, nameplate, phone, lamp).
