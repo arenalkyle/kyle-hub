@@ -150,3 +150,11 @@ export interface BackdropService {
 - Lounge seats (sofa, bean bag) are seat entries with back and front layers (`loungeSeatLayers`); all sitters whose tile belongs to the placement draw between the layers. Sitters are lifted by `seatZ - LOUNGE_SEAT_BASE`.
 - Character poses: `sit-type`/`sit-idle` facing SW use the front-facing frames (`FR` view, unmirrored); `play` (frame 0/1 swing, paddle drawn by the renderer at the hand) and `drink` use SE/NE views and mirror for SW/NW.
 - Name tags are laid out by `tags.ts` (greedy upward nudge, nearest-to-camera first, hidden after 3 nudges).
+
+## Lounge and ambient (25.1)
+
+- Phases `toLounge` / `lounging`. A seated worker with activity `idle` for 30 s picks a random free, reachable seat from `layout.loungeSeats` (boss-zone sofa excluded), walks there and sits as `sit-idle` facing the seat's `dir` (the TVs). No free seat: retries every 10 s, otherwise it stays at its desk.
+- The desk stays reserved (`home` is kept); the seat is reserved from the moment the worker sets off. `working` or `needs-input` drops the seat and walks back to the desk. The "!" bubble follows the character wherever it is.
+- Interns never lounge (they stay on their stool and follow their parent). A context end detaches a lounger like any worker: it delivers the paper to the boss drop and frees the seat.
+- Ambient: the 60-120 s idle wander (desk or lounge seat) picks a cooler, plant, coffee machine, vending machine or fridge. Machines use the `drink` pose for 2.5 s, then the worker returns to the desk or the same lounge seat.
+- Sim-only state: `Character.lounge`, `loungeAt`; no snapshot fields were added (renderer finds sitters by tile).

@@ -1,5 +1,5 @@
 import { appearanceOf, fnv1a, type Look } from "./appearance";
-import { OFFICE_LAYOUT, type Dir, type Layout, type Poi, type PoiKind } from "./layout";
+import { OFFICE_LAYOUT, type Dir, type Layout, type LoungeSeat, type Poi, type PoiKind } from "./layout";
 import { findPath, type Tile } from "./path";
 import { mulberry32 } from "./rng";
 
@@ -8,7 +8,7 @@ export type Role = "worker" | "intern";
 export type Activity = "working" | "idle" | "needs-input";
 export type CharPose = "walk" | "sit-type" | "sit-idle" | "stand" | "hand-over" | "play" | "drink";
 export type BossPose = "type" | "receive";
-export type Phase = "arriving" | "toSeat" | "seated" | "trip" | "delivering" | "leaving";
+export type Phase = "arriving" | "toSeat" | "seated" | "trip" | "toLounge" | "lounging" | "delivering" | "leaving";
 export type SeatKind = "desk" | "stool" | "standing" | "overflow";
 export interface SeatRef {
   kind: SeatKind;
@@ -65,6 +65,11 @@ export interface OfficeOptions {
 
 const CAP = 24;
 const COOLDOWN_MS = 8000;
+/** An idle worker heads for a free lounge seat after this long. */
+const LOUNGE_AFTER_S = 30;
+/** Retry delay when no lounge seat was free. */
+const LOUNGE_RETRY_S = 10;
+const DRINK_S = 2.5;
 const WANDER_MIN_S = 60;
 const WANDER_SPAN_S = 60;
 const TOUR_PAUSE_S = 0.8;
@@ -107,6 +112,9 @@ interface Character {
   rng: () => number;
   lastTripAt: number;
   wanderAt?: number;
+  /** Lounge seat held by this worker (reserved from the moment it sets off until it gets up). */
+  lounge?: LoungeSeat;
+  loungeAt?: number;
 }
 
 const centre = (t: Tile): Vec => ({ x: t.x + 0.5, y: t.y + 0.5 });
@@ -173,6 +181,7 @@ export class OfficeSim {
     if (!c) return;
     c.activity = e.activity;
     c.bubble = e.activity === "needs-input" && c.phase !== "leaving" ? "!" : undefined;
+    if (e.activity !== "idle" && c.lounge) this.leaveLounge(c);
   }
 
   access(e: AccessEvent): void {
@@ -222,6 +231,8 @@ export class OfficeSim {
     for (const c of [...this.chars.values()]) this.advance(c, dt);
     for (const c of this.chars.values()) {
       if (c.phase === "seated") c.pose = this.restingPose(c);
+      if (c.phase === "lounging") c.pose = "sit-idle";
+      this.goLounge(c);
       this.wander(c);
     }
   }
@@ -279,6 +290,7 @@ export class OfficeSim {
     c.key = `${c.id}#${this.detachCount}`;
     this.chars.set(c.key, c);
     c.home = undefined;
+    c.lounge = undefined;
     c.bubble = undefined;
     c.carrying = true;
     c.phase = "delivering";
@@ -397,23 +409,74 @@ export class OfficeSim {
     return best;
   }
 
-  private startTrip(c: Character, target: Tile, dir: Dir): void {
+  private startTrip(c: Character, target: Tile, dir: Dir, pose: CharPose = "stand", secs = TRIP_PAUSE_S): void {
     const home = c.home;
     if (!home) return;
+    const seat = c.lounge;
     c.phase = "trip";
     c.steps = [
       goto(target),
       run(() => {
         c.dir = dir;
       }),
-      ...pause(c, TRIP_PAUSE_S, "stand"),
-      goto(home.tile),
-      run(() => this.sit(c)),
+      ...pause(c, secs, pose),
+      ...(seat ? [goto(seat.tile), run(() => this.sitLounge(c))] : [goto(home.tile), run(() => this.sit(c))]),
     ];
   }
 
+  // --- lounge ---
+
+  private sitLounge(c: Character): void {
+    if (!c.lounge) return;
+    c.phase = "lounging";
+    c.dir = c.lounge.dir;
+    c.pose = "sit-idle";
+  }
+
+  private loungeFree(seat: LoungeSeat): boolean {
+    for (const o of this.chars.values()) if (o.lounge && same(o.lounge.tile, seat.tile)) return false;
+    return true;
+  }
+
+  /** Idle workers (not interns) at their desk for LOUNGE_AFTER_S walk to a free, reachable lounge seat. */
+  private goLounge(c: Character): void {
+    if (c.phase !== "seated" || c.activity !== "idle" || c.role !== "worker" || !c.home) {
+      c.loungeAt = undefined;
+      return;
+    }
+    if (c.loungeAt === undefined) c.loungeAt = this.now + LOUNGE_AFTER_S * 1000;
+    if (this.now < c.loungeAt) return;
+    const from = c.home.tile;
+    const free = this.layout.loungeSeats.filter((s) => this.layout.zoneAt(s.tile.x, s.tile.y)?.kind !== "boss" && this.loungeFree(s));
+    let seat: LoungeSeat | undefined;
+    while (free.length > 0 && !seat) {
+      const [cand] = free.splice(Math.floor(c.rng() * free.length), 1);
+      if (cand && findPath(from, cand.tile, (t) => !this.layout.blocked(t.x, t.y))) seat = cand;
+    }
+    if (!seat) {
+      c.loungeAt = this.now + LOUNGE_RETRY_S * 1000;
+      return;
+    }
+    c.loungeAt = undefined;
+    c.wanderAt = undefined;
+    c.lounge = seat;
+    c.phase = "toLounge";
+    c.steps = [goto(seat.tile), run(() => this.sitLounge(c))];
+  }
+
+  /** Work or a prompt wakes a lounger: drop the seat and walk back to the (still reserved) desk. */
+  private leaveLounge(c: Character): void {
+    c.lounge = undefined;
+    c.wanderAt = undefined;
+    const home = c.home;
+    if (!home || (c.phase !== "toLounge" && c.phase !== "lounging" && c.phase !== "trip")) return;
+    c.phase = "trip";
+    c.steps = [goto(home.tile), run(() => this.sit(c))];
+  }
+
+  /** Ambient trips: water cooler, plants, or a drink (coffee, vending, fridge) with the `drink` pose at the machine. */
   private wander(c: Character): void {
-    if (c.phase !== "seated" || c.activity !== "idle") {
+    if ((c.phase !== "seated" && c.phase !== "lounging") || c.activity !== "idle") {
       c.wanderAt = undefined;
       return;
     }
@@ -423,10 +486,14 @@ export class OfficeSim {
     }
     if (this.now < c.wanderAt) return;
     c.wanderAt = undefined;
-    const coolers = this.layout.pois.filter((p) => p.kind === "cooler").map((p) => p.tile);
-    const spots = [...coolers, ...this.layout.plantSpots];
+    const spots: { tile: Tile; dir: Dir; pose: CharPose }[] = [];
+    for (const p of this.layout.pois) {
+      if (p.kind === "cooler") spots.push({ tile: p.tile, dir: "NE", pose: "stand" });
+      else if (p.kind === "coffee" || p.kind === "vending" || p.kind === "fridge") spots.push({ tile: p.tile, dir: p.dir, pose: "drink" });
+    }
+    for (const t of this.layout.plantSpots) spots.push({ tile: t, dir: "NE", pose: "stand" });
     const spot = spots[Math.floor(c.rng() * spots.length)];
-    if (spot) this.startTrip(c, spot, "NE");
+    if (spot) this.startTrip(c, spot.tile, spot.dir, spot.pose, spot.pose === "drink" ? DRINK_S : TRIP_PAUSE_S);
   }
 
   // --- movement ---

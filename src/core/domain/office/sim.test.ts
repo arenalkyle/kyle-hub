@@ -359,3 +359,153 @@ describe("OfficeSim caps and determinism", () => {
     expect(run()).toEqual(run());
   });
 });
+
+/** SMALL plus a 3-seat sofa, a bean bag and a coffee machine (the only wander target). */
+const LOUNGE = buildLayout({
+  floor: Array.from({ length: 14 }, () => ".".repeat(20)),
+  placements: [
+    place("bossDesk", 3, 1, 1, 3),
+    place("bossSeat", 2, 2, 1, 1, "SE"),
+    place("drop", 4, 2, 1, 1, "NW"),
+    place("door", 10, 0),
+    place("desk", 8, 6, 2, 1, "SW"),
+    place("desk", 8, 7, 2, 1, "NE"),
+    place("sofa", 14, 10, 3, 1, "NE"),
+    place("beanBag", 18, 10, 1, 1, "NE"),
+    place("coffeeMachine", 14, 0),
+  ],
+  zones: [],
+  sealed: [{ x: 0, y: 0, w: 3, h: 5 }],
+  door: { x: 10, y: 0 },
+  drop: { x: 4, y: 2 },
+  overflow: { x: 12, y: 12, w: 2, h: 1 },
+});
+const SEATS = LOUNGE.loungeSeats.map((s) => `${s.tile.x + 0.5},${s.tile.y + 0.5}`);
+const onSeat = (c: CharacterView): boolean => SEATS.includes(`${c.x},${c.y}`);
+const seeded = (h: ReturnType<typeof harness>, id: string): void => h.sim.contextStarted({ id, name: id, seeded: true });
+
+const deskAt = (i: number): [number, number] => [(LOUNGE.desks[i]?.seat.x ?? 0) + 0.5, (LOUNGE.desks[i]?.seat.y ?? 0) + 0.5];
+const D0 = deskAt(0);
+const D1 = deskAt(1);
+
+describe("OfficeSim lounge", () => {
+  it("walks an idle worker to a lounge seat after ~30 s and sits it facing the TV", () => {
+    const h = harness({ layout: LOUNGE });
+    seeded(h, "a");
+    h.tick(25);
+    expect(at(one(h.sim, "a"), D0[0], D0[1])).toBe(true);
+    expect(h.until(() => onSeat(one(h.sim, "a")) && one(h.sim, "a").pose === "sit-idle", 40)).toBe(true);
+    expect(one(h.sim, "a").dir).toBe("NE");
+  });
+
+  it("gets up on working and walks back to the desk and types", () => {
+    const h = harness({ layout: LOUNGE });
+    seeded(h, "a");
+    h.until(() => onSeat(one(h.sim, "a")), 60);
+    h.sim.setActivity({ id: "a", activity: "working" });
+    expect(h.until(() => at(one(h.sim, "a"), D0[0], D0[1]), 30)).toBe(true);
+    h.tick(1);
+    expect(one(h.sim, "a").pose).toBe("sit-type");
+  });
+
+  it("keeps the bubble on a lounger who needs input and returns", () => {
+    const h = harness({ layout: LOUNGE });
+    seeded(h, "a");
+    h.until(() => onSeat(one(h.sim, "a")), 60);
+    h.sim.setActivity({ id: "a", activity: "needs-input" });
+    h.tick(0.5);
+    expect(one(h.sim, "a").bubble).toBe("!");
+    expect(h.until(() => at(one(h.sim, "a"), D0[0], D0[1]), 30)).toBe(true);
+    expect(one(h.sim, "a").bubble).toBe("!");
+  });
+
+  it("keeps the desk reserved while lounging", () => {
+    const h = harness({ layout: LOUNGE });
+    seeded(h, "a");
+    h.until(() => onSeat(one(h.sim, "a")), 60);
+    seeded(h, "b");
+    expect(at(one(h.sim, "b"), D1[0], D1[1])).toBe(true); // second desk, not the first
+    h.sim.contextStarted({ id: "c", name: "c", seeded: true });
+    expect(at(one(h.sim, "c"), D0[0], D0[1])).toBe(false);
+  });
+
+  it("limits lounge occupants to the seats; the rest stay at their desks", () => {
+    const h = harness({ layout: LOUNGE });
+    for (let i = 0; i < 8; i++) seeded(h, `w${i}`);
+    h.tick(120);
+    const chars = h.sim.snapshot().chars;
+    const seats = LOUNGE.loungeSeats.length;
+    const lounging = chars.filter(onSeat);
+    expect(lounging.length).toBeLessThanOrEqual(seats);
+    expect(new Set(lounging.map((c) => `${c.x},${c.y}`)).size).toBe(lounging.length);
+    expect(lounging.length).toBeGreaterThan(0);
+  });
+
+  it("does not send interns or working workers to the lounge", () => {
+    const h = harness({ layout: LOUNGE });
+    seeded(h, "a");
+    h.sim.setActivity({ id: "a", activity: "working" });
+    h.sim.subagentStarted({ id: "i", parentId: "a" });
+    h.tick(90);
+    expect(h.sim.snapshot().chars.some(onSeat)).toBe(false);
+  });
+
+  it("is deterministic", () => {
+    const run = () => {
+      const h = harness({ layout: LOUNGE });
+      seeded(h, "a");
+      seeded(h, "b");
+      h.tick(150);
+      return h.sim.snapshot();
+    };
+    expect(run()).toEqual(run());
+  });
+
+  it("makes drink trips to the coffee machine from the lounge and sits back down", () => {
+    const h = harness({ layout: LOUNGE });
+    seeded(h, "a");
+    h.until(() => onSeat(one(h.sim, "a")), 60);
+    const seat = { x: one(h.sim, "a").x, y: one(h.sim, "a").y };
+    const coffee = LOUNGE.pois.find((p) => p.kind === "coffee");
+    expect(h.until(() => one(h.sim, "a").pose === "drink", 150)).toBe(true);
+    expect(at(one(h.sim, "a"), (coffee?.tile.x ?? 0) + 0.5, (coffee?.tile.y ?? 0) + 0.5)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), seat.x, seat.y) && one(h.sim, "a").pose === "sit-idle", 40)).toBe(true);
+  });
+
+  it("makes drink trips from the desk when no lounge seat is free", () => {
+    const noSeats = buildLayout({
+      floor: Array.from({ length: 14 }, () => ".".repeat(20)),
+      placements: [
+        place("bossDesk", 3, 1, 1, 3),
+        place("bossSeat", 2, 2, 1, 1, "SE"),
+        place("drop", 4, 2, 1, 1, "NW"),
+        place("door", 10, 0),
+        place("desk", 8, 6, 2, 1, "SW"),
+        place("coffeeMachine", 14, 0),
+      ],
+      zones: [],
+      sealed: [{ x: 0, y: 0, w: 3, h: 5 }],
+      door: { x: 10, y: 0 },
+      drop: { x: 4, y: 2 },
+      overflow: { x: 12, y: 12, w: 2, h: 1 },
+    });
+    const h = harness({ layout: noSeats });
+    seeded(h, "a");
+    expect(h.until(() => one(h.sim, "a").pose === "drink", 150)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), D0[0], D0[1]) && one(h.sim, "a").pose === "sit-idle", 40)).toBe(true);
+  });
+
+  it("walks the paper to the boss when a lounging worker's context ends", () => {
+    const h = harness({ layout: LOUNGE });
+    seeded(h, "a");
+    h.until(() => onSeat(one(h.sim, "a")), 60);
+    h.sim.contextEnded({ id: "a" });
+    const c = h.sim.snapshot().chars[0];
+    expect(c?.carrying).toBe(true);
+    expect(h.until(() => h.sim.snapshot().boss.papers === 1, 60)).toBe(true);
+    expect(h.until(() => h.sim.snapshot().chars.length === 0, 60)).toBe(true);
+    // the freed seat can be taken again
+    seeded(h, "b");
+    expect(h.until(() => onSeat(one(h.sim, "b")), 60)).toBe(true);
+  });
+});

@@ -13,16 +13,13 @@ const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT
 const COLOURS = ["#4f8fbf", "#b5483a", "#6d8b4a", "#8a6fb5", "#e4a45c", "#3fa6a0"];
 const CYCLE_S = 60;
 
-/** `?demo=1`: adds characters on lounge seats, at the ping-pong tables and with a mug, to check the 24.2 poses. */
+/** `?demo=1`: adds characters at the ping-pong tables and with a mug, to check the 24.2 poses (lounge sitters now come from the sim: idle workers reach the sofas after ~40 s, try `?at=50`). */
 function demoChars(now: number): CharacterView[] {
   const out: CharacterView[] = [];
   const look = (n: number): CharacterView["look"] => ({ outfit: n % 8, skin: n % 5, hairStyle: n % 4, hairColor: n % 6 });
   const mk = (id: string, role: CharacterView["role"], x: number, y: number, dir: CharacterView["dir"], pose: CharacterView["pose"], n: number): void => {
     out.push({ key: id, id, role, name: id, look: look(n), x, y, dir, pose, frame: Math.floor(now / 250) % 2, carrying: false });
   };
-  OFFICE_LAYOUT.loungeSeats.forEach((s, i) => {
-    if (i % 2 === 0 || s.kind === "beanBag") mk(`lg${i}`, i % 3 === 0 ? "intern" : "worker", s.tile.x + 0.5, s.tile.y + 0.5, s.dir, "sit-idle", i);
-  });
   OFFICE_LAYOUT.pingPong.forEach((p, i) => {
     const y = p.table.y + 1.5;
     mk(`pa${i}`, "worker", p.table.x - 0.5, y, "SE", "play", i + 2);
@@ -49,7 +46,7 @@ interface Step {
 function script(): Step[] {
   const name = (): string => pick(NAMES);
   const colour = (): string => pick(COLOURS);
-  // extra seeded workers so the big room is not empty: some working, some idle (they drift to the lounge in 25.x)
+  // extra seeded workers so the big room is not empty: some working, some idle (they drift to the lounge after ~30 s)
   const extra = "efghjklmnpqr".split("").map((id, i): Step[] => [
     { t: 0, run: (s) => s.contextStarted({ id, name: name(), color: colour(), seeded: true }) },
     ...(i % 3 === 2 ? [] : [{ t: 0.1, run: (s: OfficeSim) => s.setActivity({ id, activity: "working" }) }]),
