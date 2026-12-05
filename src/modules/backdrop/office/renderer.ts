@@ -74,8 +74,8 @@ export interface OfficeRenderer {
 
 const MARGIN = 24;
 const MAX_ZOOM = 8;
-/** Zoom steps: fractional below 1x, whole above. Levels below "whole room visible" are not offered. */
-const ZOOM_LEVELS = [0.5, 0.75, 1, 2, 3, 4, 5, 6, 7, 8] as const;
+/** Zoom steps: fractional up to 1.5x, whole above. Levels that would show past the grounds are not offered. */
+const ZOOM_LEVELS = [0.5, 0.75, 1, 1.5, 2, 3, 4, 5, 6, 7, 8] as const;
 const GRID_W = OFFICE_LAYOUT.width;
 const GRID_H = OFFICE_LAYOUT.height;
 /** Floor origin (tile 0, 0) in base pixels: the left wall reaches 16 px per row to the left of it. */
@@ -86,6 +86,8 @@ export const ROOM_W = OX + GRID_W * 16 + MARGIN;
 export const ROOM_H = OY + (GRID_W + GRID_H) * 8 + MARGIN;
 /** The grounds reach this far (base px) past the room box on every side. */
 const EXT_PX = EXT_TILES * 16;
+/** The world the camera may show, in base pixels. */
+const WORLD = { x0: -EXT_PX, y0: -EXT_PX, x1: ROOM_W + EXT_PX, y1: ROOM_H + EXT_PX } as const;
 /** Stored cameras with another version (room size or camera model changed) are ignored. */
 export const CAMERA_VERSION = `2:${GRID_W}x${GRID_H}`;
 /** Wall pieces are 48 px tall; they are drawn so their bottom row sits on the back edge. */
@@ -94,9 +96,26 @@ const WALL_RISE = 47;
 const LEFT_WALL_RISE = 46;
 const BOSS_LOOK = { outfit: 0, skin: 0, hairStyle: 0, hairColor: 0 } as const;
 
-/** The view centre stays over the room box; the zoom and the view size never pin it (so a drag always pans). */
-export function clampCamera(c: Camera): Camera {
-  return { ...c, cx: Math.min(ROOM_W, Math.max(0, c.cx)), cy: Math.min(ROOM_H, Math.max(0, c.cy)) };
+/**
+ * The camera's bounds: the baked grounds (room box plus EXT_PX on every side). The view never shows past them: it
+ * cannot zoom out further than they fill, and its edges stay inside them while panning.
+ */
+export function clampCamera(c: Camera, viewW: number, viewH: number): Camera {
+  const axis = (v: number, lo: number, hi: number, half: number): number =>
+    hi - lo <= half * 2 ? (lo + hi) / 2 : Math.min(hi - half, Math.max(lo + half, v));
+  return { ...c, cx: axis(c.cx, WORLD.x0, WORLD.x1, viewW / 2), cy: axis(c.cy, WORLD.y0, WORLD.y1, viewH / 2) };
+}
+
+/** Smallest scale at which a view of `w x h` canvas px stays inside the world (no plain fill past the grounds). */
+export function minWorldScale(w: number, h: number): number {
+  return Math.max(w / (WORLD.x1 - WORLD.x0), h / (WORLD.y1 - WORLD.y0));
+}
+
+/** Zoom levels offered for a canvas: the listed steps at or above the world-filling scale (or just that scale). */
+export function zoomLevels(w: number, h: number): number[] {
+  const min = minWorldScale(w, h);
+  const ok: number[] = ZOOM_LEVELS.filter((z) => z >= min - 1e-9);
+  return ok.length > 0 ? ok : [min];
 }
 
 /** Iso projection of a floor point (tile units) to base pixels. */
@@ -859,27 +878,22 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
   };
 
   /** Smallest scale at which the whole room fits the canvas. */
-  const wholeRoom = (): number => Math.min(canvas.width / ROOM_W, canvas.height / ROOM_H);
-  /** Offered zoom levels: from the first one at or below "whole room visible" up to the maximum. */
-  const levels = (): number[] => {
-    const w = wholeRoom();
-    const below = ZOOM_LEVELS.filter((z) => z < w).pop();
-    const ok: number[] = ZOOM_LEVELS.filter((z) => z >= w);
-    return below === undefined ? ok : [below, ...ok];
-  };
+  /** Offered zoom levels: none so far out that the view would show past the grounds. */
+  const levels = (): number[] => zoomLevels(canvas.width, canvas.height);
   /** Auto zoom: the smallest whole zoom at which the room is at least as wide as the canvas. */
   const scaleNow = (): number => {
     const lv = levels();
     const lo = lv[0] ?? 1;
-    if (cam.zoom > 0) return Math.min(MAX_ZOOM, Math.max(lo, cam.zoom));
+    if (cam.zoom > 0) return Math.max(lo, Math.min(MAX_ZOOM, cam.zoom));
     return Math.min(MAX_ZOOM, Math.max(lo, Math.ceil(canvas.width / ROOM_W)));
   };
   /**
-   * Keeps the view centre over the room box (the grounds outside fill the rest). It used to centre the room whenever it
-   * fit the view, which made a drag do nothing at the default zoom; now a drag always pans.
+   * Keeps the view's edges inside the grounds. (It once pinned the view whenever the room fit, so a drag did nothing;
+   * the grounds are larger than any offered view, so there is always room to pan.)
    */
   const clampCam = (): void => {
-    Object.assign(cam, clampCamera(cam));
+    const scale = scaleNow();
+    Object.assign(cam, clampCamera(cam, canvas.width / scale, canvas.height / scale));
   };
   const origin = (scale: number): { ox: number; oy: number } => ({
     ox: Math.round(canvas.width / 2 - cam.cx * scale),

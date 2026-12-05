@@ -24,7 +24,7 @@ export interface ExteriorProp {
 }
 
 /** How far the grounds reach past the room, in tiles. */
-export const EXT_TILES = 16;
+export const EXT_TILES = 32;
 
 const hash = (a: number, b: number, c: number): number => {
   let h = Math.imul(a + 101, 0x9e3779b1) ^ Math.imul(b + 7, 0x85ebca6b) ^ Math.imul(c + 13, 0xc2b2ae35);
@@ -129,15 +129,18 @@ export function groundAt(x: number, y: number, w: number, h: number): { kind: Gr
 export function exteriorProps(w: number, h: number): ExteriorProp[] {
   const out: ExteriorProp[] = [];
   const add = (kind: ExteriorKind, x: number, y: number, pw = 1, ph = 1): void => {
+    // greenery only grows on grass (the wood behind the building must not spill onto the road or a sidewalk)
+    const plant = kind === "tree" || kind === "pine" || kind === "bush";
+    if (plant && groundAt(Math.floor(x), Math.floor(y), w, h)?.kind !== "grass") return;
     out.push({ kind, x, y, w: pw, h: ph, variant: Math.floor(hash(Math.round(x * 2), Math.round(y * 2), 17) * 4) });
   };
-  // behind the back walls: a deep wood, far enough back that the crowns clear the walls
-  for (let x = -6; x < w + 6; x += 3) for (const row of [6, 9, 12]) {
+  // behind the back walls: a deep wood filling the grounds, far enough back that the crowns clear the walls
+  for (let x = -40; x < w + 10; x += 3) for (const row of [6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]) {
     if (hash(x, row, 2) < 0.25) continue;
     const y = -row - Math.floor(hash(x, row, 3) * 2);
     add(hash(x, row, 4) > 0.45 ? "pine" : "tree", x + Math.floor(hash(x, row, 5) * 2), y);
   }
-  for (let y = -4; y < h + 4; y += 3) for (const col of [6, 9, 12]) {
+  for (let y = -40; y < h + 10; y += 3) for (const col of [6, 9, 12, 15, 18, 21, 24, 27, 30, 33, 36, 39]) {
     if (hash(col, y, 2) < 0.25) continue;
     const x = -col - Math.floor(hash(col, y, 3) * 2);
     add(hash(col, y, 4) > 0.45 ? "pine" : "tree", x, y + Math.floor(hash(col, y, 5) * 2));
@@ -154,14 +157,20 @@ export function exteriorProps(w: number, h: number): ExteriorProp[] {
   for (const [lane, y] of [[0, 4], [1, 15], [0, 27], [1, 36], [0, h + 9]] as const) add("car", lanes[lane] as number, y, 1, 2);
   // the park on the left side: benches on the sidewalk's outer edge, shrubs and trees beyond
   for (let x = 6; x < w - 4; x += 11) add("bench", x, h + LAWN + WALK + 0.5, 2, 1);
-  for (let x = 0; x < w + 2; x += 2) {
+  for (let x = -6; x < w + 2; x += 2) {
     if (hash(x, h, 31) > 0.55) add("bush", x, h + LAWN + WALK + 2);
-    if (hash(x, h, 41) > 0.35) add(hash(x, h, 43) > 0.5 ? "tree" : "pine", x, h + LAWN + WALK + 4 + Math.floor(hash(h, x, 41) * 6));
+    // the park thins out with distance: a band of trees near the sidewalk, scattered ones further out
+    for (let row = 0; row < 30; row += 3) {
+      if (hash(x, row, 41) < (row < 9 ? 0.35 : 0.75)) continue;
+      add(hash(x, row, 43) > 0.5 ? "tree" : "pine", x + (row % 2), h + LAWN + WALK + 4 + row + Math.floor(hash(row, x, 41) * 3));
+    }
   }
   // trees past the far sidewalk
-  for (let y = -2; y < h + 14; y += 2) {
-    if (hash(w, y, 37) < 0.3) continue;
-    add(hash(w, y, 39) > 0.5 ? "tree" : "pine", w + ROAD_FROM + ROAD + FAR_WALK + 1 + Math.floor(hash(y, w, 37) * 5), y);
+  for (let y = -16; y < h + 30; y += 2) {
+    for (let col = 0; col < 30; col += 3) {
+      if (hash(col, y, 37) < (col < 9 ? 0.3 : 0.75)) continue;
+      add(hash(col, y, 39) > 0.5 ? "tree" : "pine", w + ROAD_FROM + ROAD + FAR_WALK + 1 + col + Math.floor(hash(y, col, 37) * 3), y + (col % 2));
+    }
   }
   return out;
 }

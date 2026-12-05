@@ -84,14 +84,26 @@ describe("seat draw order", () => {
   });
 });
 
-describe("camera clamp", () => {
-  it("lets the view centre move anywhere over the room at any zoom, so a drag always pans", async () => {
+describe("camera bounds", () => {
+  it("never zooms out past the grounds, and still offers zooming out below the room-filling view", async () => {
+    const { zoomLevels, minWorldScale } = await import("./renderer");
+    for (const [w, h] of [[1676, 1001], [3840, 2160], [800, 500]] as const) {
+      const lv = zoomLevels(w, h);
+      expect(Math.min(...lv), `${w}x${h}`).toBeGreaterThanOrEqual(minWorldScale(w, h) - 1e-9);
+    }
+    expect(zoomLevels(800, 500)[0]).toBeLessThan(1);
+  });
+
+  it("keeps the view's edges inside the grounds while panning, but lets it move", async () => {
     const { clampCamera, ROOM_W, ROOM_H } = await import("./renderer");
-    // the old clamp pinned the centre to the middle whenever the room fit the view
-    const moved = clampCamera({ cx: ROOM_W / 2 - 300, cy: ROOM_H / 2 + 200, zoom: 0.5 });
-    expect(moved.cx).toBe(ROOM_W / 2 - 300);
-    expect(moved.cy).toBe(ROOM_H / 2 + 200);
-    const out = clampCamera({ cx: -50, cy: ROOM_H + 999, zoom: 4 });
-    expect(out).toEqual({ cx: 0, cy: ROOM_H, zoom: 4 });
+    const vw = 1676, vh = 1001;
+    const left = clampCamera({ cx: -9999, cy: ROOM_H / 2, zoom: 1 }, vw, vh);
+    const right = clampCamera({ cx: 99999, cy: ROOM_H / 2, zoom: 1 }, vw, vh);
+    // the edges stop at the world edge: the same margin past the room on both sides
+    expect(left.cx - vw / 2 + (right.cx + vw / 2 - ROOM_W)).toBeCloseTo(0);
+    expect(right.cx - left.cx).toBeGreaterThan(100); // there is room to pan
+    const mid = clampCamera({ cx: ROOM_W / 2 - 100, cy: ROOM_H / 2 + 50, zoom: 1 }, vw, vh);
+    expect(mid.cx).toBe(ROOM_W / 2 - 100);
+    expect(mid.cy).toBe(ROOM_H / 2 + 50);
   });
 });

@@ -48,6 +48,9 @@ describe("office grounds", () => {
       const inside = p.x + p.w > 0 && p.y + p.h > 0 && p.x < W && p.y < H;
       expect(inside, `${p.kind}@${p.x},${p.y}`).toBe(false);
     }
+    for (const p of props.filter((q) => q.kind === "tree" || q.kind === "pine" || q.kind === "bush")) {
+      expect(groundAt(Math.floor(p.x), Math.floor(p.y), W, H)?.kind, `${p.kind}@${p.x},${p.y} on grass`).toBe("grass");
+    }
     const kinds = new Set(props.map((p) => p.kind));
     for (const k of ["tree", "pine", "bush", "lamp", "bench", "car"] as ExteriorKind[]) expect(kinds.has(k), k).toBe(true);
   });
