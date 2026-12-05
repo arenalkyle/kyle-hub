@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Issue, StatusDef } from "../../core/domain/types";
 import {
+  CARD_IDS,
   retroSummaryText,
+  visibleCards,
   activeAgentCount,
   activeSeries,
   buildCommandCenterModel,
@@ -45,10 +47,6 @@ function fullReader(): Record<keyof CommandCenterReader, Record<string, unknown>
     brain: { health: () => ({ vault: { score: 87 }, repos: {} }) },
     usage: { snapshot: async () => [] },
     logs: {
-      runs: async () => [
-        { runId: "old", start: "2026-11-01T00:00:00Z", costUsd: 1, outcome: "done" },
-        { runId: "new", ticketId: "T-2", start: "2026-11-21T09:00:00Z", costUsd: 2.5 },
-      ],
       spendByDay: async () => [
         { day: "2026-11-21", costUsd: 3 },
         { day: "2026-11-18", costUsd: 2 },
@@ -71,8 +69,6 @@ describe("loadCommandCenterData + buildCommandCenterModel", () => {
     expect(byId.spend?.detail).toBe("7d $5.00 · 30d $10.00");
     expect(byId.brain?.value).toBe("87");
     expect(byId.retro?.value).toBe("4 sessions since last retro");
-    expect(m.proposals).toEqual({ state: "ok", value: [{ id: "P-1", title: "open proposal", status: "Ready" }] });
-    expect(m.recentRuns).toMatchObject({ state: "ok", value: [{ runId: "new" }, { runId: "old", outcome: "done" }] });
   });
 
   it("degrades every tile when all modules are disabled", async () => {
@@ -80,8 +76,6 @@ describe("loadCommandCenterData + buildCommandCenterModel", () => {
     expect(m.tiles).toHaveLength(7);
     expect(m.tiles.every((t) => t.state === "disabled" && t.value === "module disabled")).toBe(true);
     expect(m.attention.state).toBe("disabled");
-    expect(m.recentRuns.state).toBe("disabled");
-    expect(m.proposals.state).toBe("disabled");
     expect(m.sparkline.state).toBe("disabled");
   });
 
@@ -127,6 +121,22 @@ describe("loadCommandCenterData + buildCommandCenterModel", () => {
     }
     buildCommandCenterModel(await loadCommandCenterData(full as unknown as CommandCenterReader), NOW);
     for (const spy of Object.values(spies)) expect(spy).not.toHaveBeenCalled();
+  });
+});
+
+describe("visibleCards", () => {
+  it("shows every card on the Brain backdrop and when the backdrop module is off", () => {
+    expect(visibleCards("brain")).toEqual(CARD_IDS);
+    expect(visibleCards(undefined)).toEqual(CARD_IDS);
+  });
+
+  it("shows no cards on the Office backdrop, where the HUD replaces them", () => {
+    expect(visibleCards("office")).toEqual([]);
+  });
+
+  it("never lists the removed Recent runs or Open proposals cards", () => {
+    expect(CARD_IDS).not.toContain("recent-runs");
+    expect(CARD_IDS).not.toContain("proposals");
   });
 });
 

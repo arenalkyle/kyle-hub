@@ -2,6 +2,7 @@
 // then opens the Brain tab (kh-brain-view) on a new leaf, checks its 3D host and Gaps panel, and detaches both leaves.
 // Writes nothing to the vault or log folders.
 // Checks: opened, tiles, columns, vitals, brain3d (full-view backdrop), spendTop, retro (left column), brainTab.
+// The card checks need the Brain backdrop (or the backdrop module off): the Office backdrop shows the HUD chips instead.
 // Requires the commandCenter module enabled (settings tab) and Obsidian started with a debug port:
 //   Obsidian.exe --remote-debugging-port=9222   then   node scripts/cdp-command-center-smoke.mjs
 // Env: CDP_PORT (default 9222). Prints the result JSON, then PASS, or lists the failed checks and exits 1.
@@ -37,6 +38,7 @@ const EXPR = `(async () => {
   const retroCard = [...(left?.querySelectorAll(".kh-command-center-card") ?? [])].find((c) => c.querySelector("h4")?.textContent === "Retro");
 
   const checks = {
+    brainBackdrop: (plugin.hub?.services?.get?.("backdrop")?.selected() ?? "brain") !== "office",
     opened: ccLeaves.length >= 1 && root !== null,
     tiles: tiles === ${EXPECTED_TILES},
     columns: panes.length === 3 && center?.classList.contains("kh-command-center-pane-main") === true,

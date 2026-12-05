@@ -8,6 +8,7 @@ import {
   activeSeries,
   buildCommandCenterModel,
   bucketCounts,
+  visibleCards,
   formatRate,
   humanOpenCount,
   loadCommandCenterData,
@@ -81,6 +82,10 @@ export class CommandCenterView extends ItemView {
   private retro: Part<RetroStatus> | undefined;
   /** Perform Retro progress shown in the card; kept across repaints. */
   private retroRun: { state: "running" | "done" | "error"; text: string } | undefined;
+  /** Office HUD: index of the last needs-attention session focused by the chip. */
+  private needsIdx = -1;
+  /** Office HUD: whether the Spend chip's detail popover is open. */
+  private hudSpend = false;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -179,6 +184,10 @@ export class CommandCenterView extends ItemView {
     const el = this.scroller;
     if (!el) return;
     el.empty();
+    if (visibleCards(this.hub.services.get("backdrop")?.selected()).length === 0) {
+      this.paintHud(el, m);
+      return;
+    }
     el.createEl("h3", { text: "Command Center", cls: "kh-command-center-title" });
     const layout = el.createDiv({ cls: "kh-command-center-layout" });
     const left = layout.createDiv({ cls: "kh-command-center-pane" });
@@ -200,23 +209,6 @@ export class CommandCenterView extends ItemView {
       }
     });
     this.paintRetro(left);
-    this.paintSection(left, "Recent runs", m.recentRuns, (list, rows) => {
-      if (rows.length === 0) list.createEl("li", { text: "No runs yet" });
-      for (const r of rows) {
-        const li = list.createEl("li", { cls: "kh-command-center-row kh-command-center-run" });
-        li.createSpan({ cls: "kh-command-center-run-id", text: r.ticketId ?? r.runId, attr: { title: r.runId } });
-        li.createSpan({ cls: `kh-command-center-badge is-${r.outcome}`, text: r.outcome });
-        li.createSpan({ cls: "kh-command-center-run-cost", text: `$${r.costUsd.toFixed(2)}` });
-      }
-    });
-    this.paintSection(left, "Open proposals", m.proposals, (list, rows) => {
-      if (rows.length === 0) list.createEl("li", { text: "None" });
-      for (const p of rows) {
-        const li = list.createEl("li", { cls: "kh-command-center-row", text: `${p.id} · ${p.title}` });
-        li.addEventListener("click", (e) => this.hub.services.get("tickets")?.open?.(p.id, e.ctrlKey || e.metaKey));
-      }
-    });
-
     // Center: a slim Spend strip on top; the rest of the column shows the brain backdrop.
     const spend = center.createDiv({ cls: "kh-command-center-spend kh-command-center-card" });
     spend.createEl("h4", { text: "Spend" });
@@ -257,7 +249,9 @@ export class CommandCenterView extends ItemView {
     if (backdrop) {
       this.mountScene(backdrop, host);
       this.backdropOff = backdrop.onChange(() => {
-        if (backdrop.selected() !== this.mountedSceneId) this.remountScene(backdrop, host);
+        if (backdrop.selected() === this.mountedSceneId) return;
+        this.remountScene(backdrop, host);
+        void this.refresh();
       });
       return;
     }
@@ -396,6 +390,66 @@ export class CommandCenterView extends ItemView {
     if (t.detail) card.createDiv({ cls: "kh-command-center-tile-detail", text: t.detail });
   }
 
+  /** Perform Retro, shared by the Retro card button and the HUD chip. */
+  private runRetro(): void {
+    const svc = this.reader().retro;
+    if (!svc || this.retroRun?.state === "running") return;
+    this.retroRun = { state: "running", text: "Reading recent sessions&" };
+    void this.refresh();
+    void svc
+      .perform()
+      .then((r) => {
+        this.retroRun = { state: "done", text: retroSummaryText(r) };
+        new Notice(this.retroRun.text, 8000);
+      })
+      .catch((e: unknown) => {
+        this.retroRun = { state: "error", text: `Retro failed: ${e instanceof Error ? e.message : String(e)}` };
+        new Notice(this.retroRun.text, 10000);
+      })
+      .finally(() => void this.refresh());
+  }
+
+  /** Office HUD: one strip of pill chips over the room, in place of the cards. */
+  private paintHud(el: HTMLElement, m: CommandCenterModel): void {
+    const hud = el.createDiv({ cls: "kh-command-center-hud" });
+    const tile = (id: string): Tile | undefined => m.tiles.find((t) => t.id === id);
+    const chip = (text: string, onClick: () => void, cls = ""): void => {
+      const b = hud.createEl("button", { text, cls: `kh-command-center-hud-chip${cls ? ` ${cls}` : ""}` });
+      b.onclick = onClick;
+    };
+    const count = (label: string, id: string, onClick: () => void): void => {
+      const t = tile(id);
+      const n = t?.state === "ok" ? Number(t.value) : 0;
+      chip(`${label} ${t?.state === "ok" ? t.value : ""}`, onClick, n > 0 ? "is-accent" : "");
+    };
+    count("Triage", "triage", () => this.openNav("tickets"));
+    count("Running", "running", () => this.openNav("terminal"));
+    count("Needs you", "needs-attention", () => void this.focusNextAttention());
+    count("Queue", "queue", () => this.openNav("terminal"));
+    const spend = tile("spend");
+    chip(`Spend ${spend?.state === "ok" ? spend.value : ""}`, () => {
+      this.hudSpend = !this.hudSpend;
+      void this.refresh();
+    });
+    if (this.hudSpend && spend?.state === "ok") hud.createDiv({ cls: "kh-command-center-hud-pop", text: spend.detail ?? "" });
+    const run = this.retroRun;
+    const retroText = run?.state === "running" ? "Retro&" : run?.state === "done" ? "Retro done" : run?.state === "error" ? "Retro failed" : "Retro";
+    chip(retroText, () => this.runRetro(), run ? `is-${run.state}` : "");
+  }
+
+  /** Opens a header-nav view (Tickets, Terminal) by its nav id; a module that is off has no item. */
+  private openNav(id: string): void {
+    this.hub.nav.list().find((i) => i.id === id)?.open();
+  }
+
+  /** Needs-you chip: focuses the next needs-attention session on each click, the same focus as the list row. */
+  private async focusNextAttention(): Promise<void> {
+    const rows = this.reader().attention?.list() ?? [];
+    if (rows.length === 0) return;
+    this.needsIdx = (this.needsIdx + 1) % rows.length;
+    await this.focusTicket(rows[this.needsIdx]!.ticketId);
+  }
+
   /** Retro card: Perform Retro (needs the term module), the last-retro marker and nudge, then one scrolling box with last results and doc gaps. */
   private paintRetro(el: HTMLElement): void {
     const card = el.createDiv({ cls: "kh-command-center-card kh-command-center-capped kh-command-center-retro" });
@@ -405,22 +459,7 @@ export class CommandCenterView extends ItemView {
       const running = this.retroRun?.state === "running";
       const btn = card.createEl("button", { text: running ? "Running retro…" : "Perform Retro", cls: "kh-command-center-retro-btn", attr: { "data-kh-retro": "perform" } });
       btn.disabled = running;
-      btn.onclick = () => {
-        if (this.retroRun?.state === "running") return;
-        this.retroRun = { state: "running", text: "Reading recent sessions…" };
-        void this.refresh();
-        void svc
-          .perform()
-          .then((r) => {
-            this.retroRun = { state: "done", text: retroSummaryText(r) };
-            new Notice(this.retroRun.text, 8000);
-          })
-          .catch((e: unknown) => {
-            this.retroRun = { state: "error", text: `Retro failed: ${e instanceof Error ? e.message : String(e)}` };
-            new Notice(this.retroRun.text, 10000);
-          })
-          .finally(() => void this.refresh());
-      };
+      btn.onclick = () => this.runRetro();
       if (this.retroRun) card.createDiv({ cls: `kh-command-center-retro-run is-${this.retroRun.state}`, text: this.retroRun.text });
     }
     const st = this.retro;

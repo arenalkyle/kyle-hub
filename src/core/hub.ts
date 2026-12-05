@@ -1,5 +1,6 @@
 import type { App } from "obsidian";
 import type { ModuleContext } from "./context";
+import type { NavRegistry } from "./nav";
 import { EventBus } from "./events";
 import { ServiceRegistry } from "./services";
 import { SettingsRegistry, type ModuleId } from "./settings";
@@ -9,6 +10,8 @@ export interface Hub {
   app: App;
   services: ServiceRegistry;
   events: EventBus;
+  /** Header nav items (module views); a module that is off has no item. */
+  nav: NavRegistry;
   settings: SettingsRegistry;
   /** Persist data.json. */
   save(): Promise<void>;

@@ -1,6 +1,7 @@
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { EventBus } from "./events";
+import { NavRegistry } from "./nav";
 import { createHubParts, loadModules, type Hub, type HubModule } from "./hub";
 import { dataDir, pluginDir } from "./paths";
 import { redact } from "./redact";
@@ -116,7 +117,7 @@ describe("loadModules", () => {
     parts.settings.register({ id: "tickets", defaults: {} });
     parts.settings.register({ id: "term", defaults: {}, enabledByDefault: false });
     parts.settings.load({});
-    const hub = { app: {} as never, ...parts, save: async () => {} } satisfies Hub;
+    const hub = { app: {} as never, ...parts, nav: new NavRegistry(), save: async () => {} } satisfies Hub;
     const a = mk("tickets");
     const b = mk("term");
     const loaded = await loadModules(hub, [a, b]);

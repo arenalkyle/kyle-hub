@@ -188,4 +188,17 @@ Order: 20.1 → 20.2 → 21.1 → 21.2.
 
 ## Phase 22–26 — Office v2 + Command Center declutter (planned, no tickets yet)
 
-Plan: [docs/backdrop/OFFICE-V2-PLAN.md](backdrop/OFFICE-V2-PLAN.md). The Command Center becomes the office: a ~56x40 room that fills ultrawide and normal views, desk pods, boss office, lounge, games corner, old-tech props, characters that lounge and play ping-pong, clickable objects with live stats (System, Brain vitals, Spend, queue), a small HUD instead of most cards, and a more useful Retro. Sub-phases 22.1–26.2, one sub-agent each. State: planned.
+Plan: [docs/backdrop/OFFICE-V2-PLAN.md](backdrop/OFFICE-V2-PLAN.md). The Command Center becomes the office: a ~56x40 room that fills ultrawide and normal views, desk pods, boss office, lounge, games corner, old-tech props, characters that lounge and play ping-pong, clickable objects with live stats (System, Brain vitals, Spend, queue), a small HUD instead of most cards, and a more useful Retro. Sub-phases 22.1–26.2, one sub-agent each.
+
+Sub-phase state (last updated 2026-12-05):
+
+- 22.1 HUD and card removal: `done`
+- 22.2 Retro usefulness: `todo (needs grilling)`
+- 23.1 Layout model: `todo`
+- 23.2 Big room + camera + static-layer cache: `todo`
+- 24.1 Desks, boss office, floor, render fixes: `todo`
+- 24.2 Props + new character frames: `todo`
+- 25.1 Lounge: `todo`
+- 25.2 Ping-pong + ambient: `todo`
+- 26.1 Hit-testing, hover, popovers, worker click: `todo`
+- 26.2 Live data in the room: `todo`

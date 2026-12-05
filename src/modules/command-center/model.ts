@@ -2,7 +2,7 @@ import type { AttentionInfo, AttentionService, BrainService, LogService, GapsSer
 import { formatCountdown, type AccountUsage } from "../../core/domain/usage";
 import type { BrainHealth } from "../../core/brain/service";
 import type { Issue, StatusDef } from "../../core/domain/types";
-import type { AccessRecord, HumanOpenEntry, RunIndexEntry, SpendDay } from "../../core/logs/types";
+import type { AccessRecord, HumanOpenEntry, SpendDay } from "../../core/logs/types";
 import { triageIssues } from "../../core/domain/triage";
 
 /** Read-only slice of the services. Write methods are absent from these types, so the view cannot call them. */
@@ -26,13 +26,23 @@ export interface CommandCenterData {
   attention: Part<AttentionInfo[]>;
   retro: Part<RetroStatus>;
   brain: Part<BrainHealth>;
-  logs: Part<{ runs: RunIndexEntry[]; spend: SpendDay[] }>;
+  logs: Part<{ spend: SpendDay[] }>;
   usage: Part<AccountUsage[]>;
   vitals: Part<VitalsSample[]>;
 }
 
 export const SPEND_DAYS = 30;
-export const RECENT_RUNS = 5;
+
+/** Backdrop id of the Office room (backdrop module). With it selected the cards give way to the HUD strip. */
+export const OFFICE_BACKDROP_ID = "office";
+/** Cards the Command Center paints (Brain backdrop, or the backdrop module off). */
+export const CARD_IDS = ["triage", "running", "needs-attention", "queue", "spend", "brain", "system", "retro"] as const;
+export type CardId = (typeof CARD_IDS)[number];
+
+/** Pure: which cards show for the selected backdrop. Office shows none (the HUD replaces them). */
+export function visibleCards(backdropId: string | undefined): readonly CardId[] {
+  return backdropId === OFFICE_BACKDROP_ID ? [] : CARD_IDS;
+}
 
 async function part<S, T>(svc: S | undefined, read: (s: S) => T | Promise<T>): Promise<Part<T>> {
   if (svc === undefined) return { state: "disabled" };
@@ -53,7 +63,7 @@ export async function loadCommandCenterData(r: CommandCenterReader, now: Date = 
     retro: await part(r.retro, (x) => x.status()),
     brain: await part(r.brain, (b) => b.health()),
     usage: await part(r.usage, (u) => u.snapshot()),
-    logs: await part(r.logs, async (l) => ({ runs: await l.runs({ limit: RECENT_RUNS, ticketedOnly: true }), spend: await l.spendByDay(SPEND_DAYS) })),
+    logs: await part(r.logs, async (l) => ({ spend: await l.spendByDay(SPEND_DAYS) })),
     vitals: await part(r.logs, async (l) => vitalsSamples(await l.accessSince(since), await l.humanOpensSince(since))),
   };
 }
@@ -115,20 +125,6 @@ export interface AttentionRow {
   since: string;
 }
 
-export interface RunRow {
-  runId: string;
-  ticketId?: string;
-  outcome: string;
-  costUsd: number;
-  start: string;
-}
-
-export interface ProposalRow {
-  id: string;
-  title: string;
-  status: string;
-}
-
 /** One account's bars (subscription) or dollars (enterprise) on the usage tile. */
 export interface UsageRow {
   accountId: string;
@@ -145,8 +141,6 @@ export interface CommandCenterModel {
   tiles: Tile[];
   usage: Part<UsageRow[]>;
   attention: Part<AttentionRow[]>;
-  recentRuns: Part<RunRow[]>;
-  proposals: Part<ProposalRow[]>;
   sparkline: Part<{ path: string; total: number }>;
 }
 
@@ -185,29 +179,6 @@ export function buildCommandCenterModel(d: CommandCenterData, now: Date): Comman
       ? { state: "ok", value: d.attention.value.map((a) => ({ sessionId: a.sessionId, ticketId: a.ticketId, reason: a.reason, since: new Date(a.since).toISOString() })) }
       : d.attention;
 
-  const recentRuns: Part<RunRow[]> =
-    d.logs.state === "ok"
-      ? {
-          state: "ok",
-          value: [...d.logs.value.runs]
-            .sort((a, b) => (a.start < b.start ? 1 : a.start > b.start ? -1 : 0))
-            .slice(0, RECENT_RUNS)
-            .map((r) => ({ runId: r.runId, ticketId: r.ticketId, outcome: r.outcome ?? "running", costUsd: r.costUsd, start: r.start })),
-        }
-      : d.logs;
-
-  const proposals: Part<ProposalRow[]> =
-    d.tickets.state !== "ok"
-      ? d.tickets
-      : (() => {
-          const { issues, statuses } = d.tickets.value;
-          const closed = new Set(statuses.filter((s) => s.category === "completed" || s.category === "canceled").map((s) => s.name));
-          return {
-            state: "ok" as const,
-            value: issues.filter((i) => i.type === "proposal" && !closed.has(i.status)).map((i) => ({ id: i.id, title: i.title, status: i.status })),
-          };
-        })();
-
   const sparkline: Part<{ path: string; total: number }> =
     d.logs.state === "ok"
       ? {
@@ -224,7 +195,7 @@ export function buildCommandCenterModel(d: CommandCenterData, now: Date): Comman
       ? { state: "ok", value: d.usage.value.map((u) => usageRow(u, now.getTime())) }
       : d.usage;
 
-  return { tiles, usage, attention, recentRuns, proposals, sparkline };
+  return { tiles, usage, attention, sparkline };
 }
 
 function usageRow(u: AccountUsage, now: number): UsageRow {
