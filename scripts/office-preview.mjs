@@ -25,7 +25,7 @@ const html = `<!doctype html>
 <title>Office preview</title>
 <style>
 html, body { margin: 0; height: 100%; background: #8f5e36; overflow: hidden; }
-canvas { display: block; width: 100vw; height: 100vh; pointer-events: none; }
+canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
 </style>
 </head>
 <body>

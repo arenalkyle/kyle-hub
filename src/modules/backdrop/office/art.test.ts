@@ -6,7 +6,7 @@ import { BUBBLE_ROWS, PAPER_HELD_ROWS } from "./bubble";
 import { FLOOR_A, FLOOR_B, WALL_LEFT, WALL_LEFT_WINDOW, WALL_RIGHT, WALL_RIGHT_CLOCK, WALL_RIGHT_DOOR, WALL_RIGHT_WINDOW } from "./art/tiles";
 import { OUTFITS, SKIN_TONES, HAIR_TONES } from "./art/palette";
 import { characterSprite, poseFor } from "./sprites";
-import { project } from "./renderer";
+import { eveningTint, project } from "./renderer";
 
 const CHAR_SLOTS = new Set([..."sShHtTubBkepoL."]);
 const dims = (rows: readonly string[]): string => `${rows[0]?.length ?? 0}x${rows.length}`;
@@ -88,14 +88,17 @@ describe("tile and furniture art", () => {
     }
   });
 
-  it("desk typing frames share the desk's footprint and anchor", () => {
-    const a = FURNITURE_ART.desk_a;
-    const b = FURNITURE_ART.desk_b;
-    const off = FURNITURE_ART.desk_off;
-    expect(a && b && off).toBeTruthy();
-    expect(dims(a?.rows ?? [])).toBe(dims(b?.rows ?? []));
-    expect(a?.ax).toBe(b?.ax);
-    expect(a?.ay).toBe(off?.ay);
+  it("desk typing frames share the desk's footprint and anchor in every variant", () => {
+    for (const v of [0, 1, 2]) {
+      const a = FURNITURE_ART[`desk${v}_a`];
+      const b = FURNITURE_ART[`desk${v}_b`];
+      const off = FURNITURE_ART[`desk${v}_off`];
+      expect(a && b && off).toBeTruthy();
+      expect(dims(a?.rows ?? [])).toBe(dims(b?.rows ?? []));
+      expect(dims(a?.rows ?? [])).toBe(dims(off?.rows ?? []));
+      expect([a?.ax, a?.ay]).toEqual([off?.ax, off?.ay]);
+      expect(a?.rows).not.toEqual(b?.rows);
+    }
   });
 
   it("every furniture sprite is rectangular and uses only furniture slots", () => {
@@ -140,5 +143,14 @@ describe("projection", () => {
     const o = project(0, 0);
     expect(project(1, 0)).toEqual({ sx: o.sx + 16, sy: o.sy + 8 });
     expect(project(0, 1)).toEqual({ sx: o.sx - 16, sy: o.sy + 8 });
+  });
+});
+
+describe("evening tint", () => {
+  it("runs from the night colour at 0 to white at 1 and clamps", () => {
+    expect(eveningTint(0)).toBe("#4b5c96");
+    expect(eveningTint(1)).toBe("#ffffff");
+    expect(eveningTint(-3)).toBe("#4b5c96");
+    expect(eveningTint(0.5)).toBe("#a5aecb");
   });
 });

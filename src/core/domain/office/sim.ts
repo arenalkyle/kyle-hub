@@ -366,8 +366,8 @@ export class OfficeSim {
 
   private overflowTile(c: Character): Tile {
     const area: Tile[] = [];
-    for (let y = 4; y <= 10; y++) {
-      for (let x = 1; x <= 3; x++) if (!this.layout.blocked(x, y)) area.push({ x, y });
+    for (let y = 4; y <= 14; y++) {
+      for (let x = 2; x <= 5; x++) if (!this.layout.blocked(x, y)) area.push({ x, y });
     }
     const free = area.filter((t) => this.isFree(t));
     const pool = free.length > 0 ? free : area;

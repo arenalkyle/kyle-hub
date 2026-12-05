@@ -386,4 +386,6 @@ Setup: Linux Obsidian installed in WSL2 and launched through WSLg (`DISPLAY=:0`)
 - [ ] The name-tag toggle hides and shows tags without resetting the room (workers stay seated).
 - [ ] The boss's paper stack resets on the next day.
 - [ ] The FPS setting (Command Center) changes the animation rate; hidden tabs and minimised Obsidian stop the loop.
-- [ ] The office captures no clicks: clicking the cards and the room behind them still works.
+- [ ] Cards stay clickable over the office; dragging empty space pans the room, the wheel zooms, double-click resets the view, and the view is remembered after closing the Command Center.
+- [ ] The room (32x20, 15 desks in three rows) overfills the view at the default zoom; desks show monitor, keyboard, mug and a plant, papers or lamp.
+- [ ] Settings "Office brightness" changes the evening light live (dark theme); 0 is dim, 100 has no tint.

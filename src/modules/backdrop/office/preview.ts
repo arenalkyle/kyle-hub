@@ -1,9 +1,11 @@
 import { OfficeSim } from "../../../core/domain/office";
+import { attachCameraControls } from "./controls";
 import { createOfficeRenderer } from "./renderer";
 
 /**
  * Standalone preview: runs the real sim and renderer on a scripted loop that repeats forever.
- * Query flags: `?dark=1` evening lighting, `?names=0` hides name tags.
+ * Query flags: `?dark=1` evening lighting, `?bright=0..1` evening light level, `?names=0` hides name tags.
+ * Drag to pan, wheel to zoom, double-click to reset the view.
  */
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
 const COLOURS = ["#4f8fbf", "#b5483a", "#6d8b4a", "#8a6fb5", "#e4a45c", "#3fa6a0"];
@@ -55,7 +57,9 @@ function start(): void {
   const renderer = createOfficeRenderer(canvas, {
     nameTags: params.get("names") !== "0",
     dark: params.get("dark") === "1",
+    brightness: Number(params.get("bright") ?? 0.6),
   });
+  attachCameraControls(canvas, renderer);
   const sim = new OfficeSim();
   const steps = script();
   const fit = (): void => {

@@ -46,7 +46,7 @@ const one = (sim: OfficeSim, id: string): CharacterView => {
 const at = (c: CharacterView | undefined, x: number, y: number): boolean =>
   c !== undefined && c.x === x && c.y === y;
 const seatCentre = (i: number): [number, number] => {
-  const seats = [[5, 6], [8, 6], [11, 6], [14, 6], [5, 10], [8, 10], [11, 10], [14, 10]] as const;
+  const seats = [7, 12, 17].flatMap((y) => [8, 13, 18, 23, 28].map((x) => [x, y] as const));
   const s = seats[i] ?? [0, 0];
   return [s[0] + 0.5, s[1] + 0.5];
 };
@@ -57,7 +57,7 @@ describe("OfficeSim seating", () => {
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.tick(0.1);
     const c = one(h.sim, "a");
-    expect([c.x, c.y, c.dir, c.pose]).toEqual([5.5, 6.5, "NE", "sit-idle"]);
+    expect([c.x, c.y, c.dir, c.pose]).toEqual([8.5, 7.5, "NE", "sit-idle"]);
   });
 
   it("walks in, tours one or two stops, then sits at a desk", () => {
@@ -69,7 +69,7 @@ describe("OfficeSim seating", () => {
     const ok = h.until(() => {
       const c = one(h.sim, "a");
       if (c.x >= 13 && c.y <= 2) toured = true;
-      return at(c, 5.5, 6.5) && c.pose === "sit-idle";
+      return at(c, 8.5, 7.5) && c.pose === "sit-idle";
     }, 90);
     expect(ok).toBe(true);
     expect(toured).toBe(true);
@@ -77,22 +77,21 @@ describe("OfficeSim seating", () => {
 
   it("fills desks, then standing slots, then floor overflow", () => {
     const h = harness();
-    for (let i = 0; i < 8; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
+    for (let i = 0; i < 15; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
     h.tick(0.1);
-    for (let i = 0; i < 8; i++) expect(at(one(h.sim, `w${i}`), ...seatCentre(i))).toBe(true);
+    for (let i = 0; i < 15; i++) expect(at(one(h.sim, `w${i}`), ...seatCentre(i))).toBe(true);
     h.sim.contextStarted({ id: "s0", name: "s", seeded: true });
     h.tick(0.1);
-    expect(at(one(h.sim, "s0"), 1.5, 5.5)).toBe(true);
+    expect(at(one(h.sim, "s0"), 1.5, 6.5)).toBe(true);
     expect(one(h.sim, "s0").pose).toBe("stand");
-    h.sim.contextStarted({ id: "o0", name: "o", seeded: true });
-    for (let i = 1; i < 5; i++) h.sim.contextStarted({ id: `s${i}`, name: "s", seeded: true });
+    for (let i = 1; i < 8; i++) h.sim.contextStarted({ id: `s${i}`, name: "s", seeded: true });
     h.sim.contextStarted({ id: "o1", name: "o", seeded: true });
     h.tick(0.1);
     const o = one(h.sim, "o1");
     expect(o.x).toBeGreaterThanOrEqual(2.5);
-    expect(o.x).toBeLessThanOrEqual(3.5);
+    expect(o.x).toBeLessThanOrEqual(5.5);
     expect(o.y).toBeGreaterThanOrEqual(4.5);
-    expect(o.y).toBeLessThanOrEqual(10.5);
+    expect(o.y).toBeLessThanOrEqual(14.5);
     expect(o.pose).toBe("stand");
   });
 });
@@ -115,12 +114,12 @@ describe("OfficeSim poses and bubbles", () => {
 
   it("uses the stand pose at standing slots", () => {
     const h = harness();
-    for (let i = 0; i < 9; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
+    for (let i = 0; i < 16; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
     h.tick(0.1);
-    expect(one(h.sim, "w8").pose).toBe("stand");
-    h.sim.setActivity({ id: "w8", activity: "working" });
+    expect(one(h.sim, "w15").pose).toBe("stand");
+    h.sim.setActivity({ id: "w15", activity: "working" });
     h.tick(0.1);
-    expect(one(h.sim, "w8").pose).toBe("sit-type");
+    expect(one(h.sim, "w15").pose).toBe("sit-type");
   });
 });
 
@@ -131,7 +130,7 @@ describe("OfficeSim trips and wandering", () => {
     h.tick(0.1);
     h.sim.access({ id: "a", kind: "read" });
     expect(h.until(() => at(one(h.sim, "a"), 4.5, 1.5) && one(h.sim, "a").pose === "stand", 10)).toBe(true);
-    expect(h.until(() => at(one(h.sim, "a"), 5.5, 6.5) && one(h.sim, "a").pose === "sit-idle", 20)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), 8.5, 7.5) && one(h.sim, "a").pose === "sit-idle", 20)).toBe(true);
   });
 
   it("search sends a seated worker to the nearest filing cabinet", () => {
@@ -139,7 +138,7 @@ describe("OfficeSim trips and wandering", () => {
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.tick(0.1);
     h.sim.access({ id: "a", kind: "search" });
-    expect(h.until(() => at(one(h.sim, "a"), 6.5, 1.5) && one(h.sim, "a").pose === "stand", 10)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "a"), 7.5, 1.5) && one(h.sim, "a").pose === "stand", 10)).toBe(true);
   });
 
   it("ignores writes and access within 8 s of the last trip", () => {
@@ -148,17 +147,17 @@ describe("OfficeSim trips and wandering", () => {
     h.tick(0.1);
     h.sim.access({ id: "a", kind: "write" });
     h.tick(1);
-    expect(at(one(h.sim, "a"), 5.5, 6.5)).toBe(true);
-    h.sim.access({ id: "a", kind: "read" });
+    expect(at(one(h.sim, "a"), 8.5, 7.5)).toBe(true);
+    h.sim.access({ id: "a", kind: "search" });
     const t0 = h.now;
     h.until(() => one(h.sim, "a").pose === "stand", 10);
     h.until(() => one(h.sim, "a").pose === "sit-idle", 20);
     expect(h.now - t0).toBeLessThan(8000);
-    h.sim.access({ id: "a", kind: "read" });
+    h.sim.access({ id: "a", kind: "search" });
     h.tick(0.5);
-    expect(at(one(h.sim, "a"), 5.5, 6.5)).toBe(true);
+    expect(at(one(h.sim, "a"), 8.5, 7.5)).toBe(true);
     h.tickTo(t0 + 8500);
-    h.sim.access({ id: "a", kind: "read" });
+    h.sim.access({ id: "a", kind: "search" });
     h.tick(0.3);
     expect(one(h.sim, "a").pose).toBe("walk");
   });
@@ -170,7 +169,7 @@ describe("OfficeSim trips and wandering", () => {
     let away = false;
     for (let i = 0; i < 1300; i++) {
       h.tick(0.1);
-      if (!at(one(h.sim, "a"), 5.5, 6.5)) away = true;
+      if (!at(one(h.sim, "a"), 8.5, 7.5)) away = true;
     }
     expect(away).toBe(false);
 
@@ -179,7 +178,7 @@ describe("OfficeSim trips and wandering", () => {
     let left = false;
     for (let t = 0; t < 1300; t++) {
       idle.tick(0.1);
-      if (!at(one(idle.sim, "b"), 5.5, 6.5)) left = true;
+      if (!at(one(idle.sim, "b"), 8.5, 7.5)) left = true;
     }
     expect(left).toBe(true);
   });
@@ -252,7 +251,7 @@ describe("OfficeSim interns", () => {
     const h = harness();
     h.sim.contextStarted({ id: "a", name: "A", seeded: true });
     h.sim.subagentStarted({ id: "s1", parentId: "a", name: "S" });
-    expect(h.until(() => at(one(h.sim, "s1"), 6.5, 6.5) && one(h.sim, "s1").pose.startsWith("sit"), 40)).toBe(true);
+    expect(h.until(() => at(one(h.sim, "s1"), 9.5, 7.5) && one(h.sim, "s1").pose.startsWith("sit"), 40)).toBe(true);
     h.sim.subagentEnded({ id: "s1" });
     h.tick(0.1);
     expect(one(h.sim, "s1")).toMatchObject({ pose: "hand-over", dir: "NW" });
@@ -267,7 +266,7 @@ describe("OfficeSim interns", () => {
     h.until(() => one(h.sim, "s1").pose.startsWith("sit"), 40);
     h.sim.contextEnded({ id: "a" });
     h.tick(5);
-    expect(at(one(h.sim, "s1"), 6.5, 6.5)).toBe(true);
+    expect(at(one(h.sim, "s1"), 9.5, 7.5)).toBe(true);
     expect(one(h.sim, "s1").pose).toBe("sit-type");
     expect(h.until(() => h.sim.snapshot().boss.papers === 1, 30)).toBe(true);
     h.sim.subagentEnded({ id: "s1" });

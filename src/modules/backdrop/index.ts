@@ -2,17 +2,22 @@ import { Setting } from "obsidian";
 import type { BackdropScene, HubModule, ModuleSettingsDef } from "../../core";
 import { createBackdropRegistry } from "./registry";
 import { mountOffice } from "./office/scene";
+import { DEFAULT_BRIGHTNESS, officeBrightness } from "./office/brightness";
 
-/** `scene` is the selected backdrop (ADR-0015); `office.nameTags` shows session names over the characters. */
+/**
+ * `scene` is the selected backdrop (ADR-0015); `office.nameTags` shows session names over the characters;
+ * `office.brightness` (0..100) is the evening light level in dark themes.
+ */
 export const backdropSettings: ModuleSettingsDef = {
   id: "backdrop",
-  defaults: { scene: "brain", office: { nameTags: true } },
+  defaults: { scene: "brain", office: { nameTags: true, brightness: DEFAULT_BRIGHTNESS } },
 };
 
 interface BackdropData {
   scene?: unknown;
-  office?: { nameTags?: unknown };
+  office?: { nameTags?: unknown; brightness?: unknown };
 }
+
 
 export const backdropModule: HubModule = {
   id: "backdrop",
@@ -29,7 +34,11 @@ export const backdropModule: HubModule = {
         id: "office",
         label: "Office",
         available: () => true,
-        mount: (el) => mountOffice(el, hub, { nameTags: () => data().office?.nameTags !== false }),
+        mount: (el) =>
+          mountOffice(el, hub, {
+            nameTags: () => data().office?.nameTags !== false,
+            brightness: () => officeBrightness(data().office?.brightness),
+          }),
       },
     ];
     const service = createBackdropRegistry({
@@ -62,6 +71,19 @@ export const backdropModule: HubModule = {
               await ctx.settings.update({ office: { ...(data().office ?? {}), nameTags: v } });
               service.notify();
             }),
+          );
+        new Setting(el)
+          .setName("Office brightness")
+          .setDesc("Office: evening light level in dark themes (0 = dim, 100 = no tint).")
+          .addSlider((s) =>
+            s
+              .setLimits(0, 100, 5)
+              .setDynamicTooltip()
+              .setValue(Math.round(officeBrightness(data().office?.brightness) * 100))
+              .onChange(async (v) => {
+                await ctx.settings.update({ office: { ...(data().office ?? {}), brightness: v } });
+                service.notify();
+              }),
           );
       },
     });

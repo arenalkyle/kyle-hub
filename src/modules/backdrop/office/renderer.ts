@@ -1,5 +1,6 @@
 import { OFFICE_LAYOUT, type OfficeSnapshot } from "../../../core/domain/office";
 import { FURNITURE_ART, type SpriteArt } from "./art/furniture";
+import { DESK_VARIANTS } from "./art/deskgen";
 import { nameTagRows, TAG_PAL } from "./art/font";
 import {
   FLOOR_A, FLOOR_B, MAT,
@@ -14,19 +15,40 @@ import { characterSprite, poseFor, type View } from "./sprites";
 export interface RendererOptions {
   nameTags: boolean;
   dark: boolean;
+  /** Evening light level, 0 (dim) to 1 (no tint). Only applies with `dark`. */
+  brightness: number;
+}
+
+/** View centre in base (room) pixels and the pixel scale; `zoom: 0` means "auto" (room fills the height). */
+export interface Camera {
+  cx: number;
+  cy: number;
+  zoom: number;
 }
 
 export interface OfficeRenderer {
   draw(snapshot: OfficeSnapshot, nowMs: number): void;
   resize(width: number, height: number): void;
   setOptions(next: Partial<RendererOptions>): void;
+  /** Moves the view by a drag of (dx, dy) canvas pixels. */
+  panBy(dx: number, dy: number): void;
+  /** Zooms one step in (+) or out (-) keeping the room point under canvas pixel (px, py) still. */
+  zoomAt(steps: number, px: number, py: number): void;
+  camera(): Camera;
+  setCamera(next: Partial<Camera>): void;
 }
 
+const MARGIN = 24;
+const MIN_ZOOM = 1;
+const MAX_ZOOM = 8;
+const GRID_W = OFFICE_LAYOUT.width;
+const GRID_H = OFFICE_LAYOUT.height;
+/** Floor origin (tile 0, 0) in base pixels: the left wall reaches 16 px per row to the left of it. */
+const OX = MARGIN + GRID_H * 16;
+const OY = MARGIN + 56;
 /** Base canvas size in pixels: the room plus a margin. */
-export const ROOM_W = 496;
-export const ROOM_H = 296;
-const OX = 200;
-const OY = 56;
+export const ROOM_W = OX + GRID_W * 16 + MARGIN;
+export const ROOM_H = OY + (GRID_W + GRID_H) * 8 + MARGIN;
 /** Wall pieces are 48 px tall; they are drawn so their bottom row sits on the back edge. */
 const WALL_RISE = 47;
 /** Left wall pieces are mirrored and sheared the other way: their bottom edge is 7 px lower at the outer end. */
@@ -133,7 +155,8 @@ function propEntries(snap: OfficeSnapshot, now: number): Entry[] {
     }
   }
   for (const d of OFFICE_LAYOUT.desks) {
-    const name = seated(d.seat.x, d.seat.y) ? (flickerA ? "desk_a" : "desk_b") : "desk_off";
+    const state = seated(d.seat.x, d.seat.y) ? (flickerA ? "a" : "b") : "off";
+    const name = `desk${d.index % DESK_VARIANTS}_${state}`;
     const p = project(d.desk.x + 1, d.desk.y + 0.5);
     out.push({ key: d.desk.x + d.desk.y + 1.5, pri: 0, draw: (g) => drawProp(g, name, p.sx, p.sy) });
   }
@@ -182,29 +205,43 @@ function charEntries(snap: OfficeSnapshot, now: number): Entry[] {
   return out;
 }
 
+const CLOCK_X = 9;
 function drawWalls(g: CanvasRenderingContext2D): void {
-  for (let x = 0; x < 18; x++) {
-    const kind = x === 12 ? WALLS.right.door : x === 3 || x === 10 ? WALLS.right.window : x === 6 ? WALLS.right.clock : WALLS.right.plain;
+  const doorX = OFFICE_LAYOUT.door.x;
+  for (let x = 0; x < GRID_W; x++) {
+    const nearDoor = Math.abs(x - doorX) <= 1;
+    const kind = x === doorX ? WALLS.right.door
+      : x === CLOCK_X ? WALLS.right.clock
+      : x % 5 === 3 && !nearDoor ? WALLS.right.window
+      : WALLS.right.plain;
     drawSprite(g, kind, OX + 16 * x, OY + 8 * x - WALL_RISE);
   }
-  for (let y = 0; y < 12; y++) {
-    const kind = y === 2 || y === 8 ? WALLS.left.window : WALLS.left.plain;
+  for (let y = 0; y < GRID_H; y++) {
+    const kind = y % 5 === 2 ? WALLS.left.window : WALLS.left.plain;
     drawSprite(g, kind, OX - 16 * y - 16, OY + 8 * y - LEFT_WALL_RISE);
   }
 }
 
 function drawFloor(g: CanvasRenderingContext2D): void {
-  for (let y = 0; y < 12; y++) for (let x = 0; x < 18; x++) {
+  for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) {
     const { sx, sy } = project(x, y);
     drawSprite(g, (x + y) % 2 === 0 ? FLOOR.a : FLOOR.b, sx - 16, sy);
   }
-  // doormat in front of the entrance (tile 12, 0)
-  const door = project(12, 0);
+  // doormat in front of the entrance
+  const door = project(OFFICE_LAYOUT.door.x, OFFICE_LAYOUT.door.y);
   drawSprite(g, DOORMAT, door.sx - 16, door.sy);
 }
 
-/** Evening lighting: glow spots at monitors, boss monitor and server LEDs. */
-function drawGlows(g: CanvasRenderingContext2D): void {
+/** Evening tint: the night colour mixed toward white by `brightness`. */
+export function eveningTint(brightness: number): string {
+  const b = Math.min(1, Math.max(0, brightness));
+  const night = [0x4b, 0x5c, 0x96];
+  const hex = night.map((c) => Math.round(c + (255 - c) * b).toString(16).padStart(2, "0")).join("");
+  return `#${hex}`;
+}
+
+/** Evening lighting: warm ceiling-light pools, then glow spots at lit monitors, boss monitor and server LEDs. */
+function drawGlows(g: CanvasRenderingContext2D, snap: OfficeSnapshot, brightness: number): void {
   g.globalCompositeOperation = "lighter";
   const spot = (x: number, y: number, r: number, colour: string): void => {
     const grad = g.createRadialGradient(x, y, 0, x, y, r);
@@ -213,9 +250,17 @@ function drawGlows(g: CanvasRenderingContext2D): void {
     g.fillStyle = grad;
     g.fillRect(x - r, y - r, r * 2, r * 2);
   };
+  const pool = (0.06 + 0.1 * (1 - Math.min(1, Math.max(0, brightness)))).toFixed(3);
+  for (let y = 3; y < GRID_H; y += 5) for (let x = 3; x < GRID_W; x += 5) {
+    const p = project(x + 0.5, y + 0.5);
+    spot(p.sx, p.sy, 56, `rgba(255,210,150,${pool})`);
+  }
+  const lit = (x: number, y: number): boolean =>
+    snap.chars.some((c) => c.pose === "sit-type" && Math.floor(c.x) === x && Math.floor(c.y) === y);
   for (const d of OFFICE_LAYOUT.desks) {
-    const p = project(d.desk.x + 0.65, d.desk.y + 0.2);
-    spot(p.sx, p.sy - 27, 14, "rgba(70,150,210,0.45)");
+    if (!lit(d.seat.x, d.seat.y)) continue;
+    const p = project(d.desk.x + 1, d.desk.y + 0.22);
+    spot(p.sx, p.sy - 32, 16, "rgba(70,150,210,0.45)");
   }
   const b = project(2.4, 1.4);
   spot(b.sx, b.sy - 28, 12, "rgba(70,150,210,0.4)");
@@ -232,13 +277,24 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
   const g = canvas.getContext("2d");
   if (!g) throw new Error("office renderer: 2d context unavailable");
   const opts: RendererOptions = { ...initial };
+  const cam: Camera = { cx: ROOM_W / 2, cy: ROOM_H / 2, zoom: 0 };
+  /** Auto zoom: the smallest whole scale at which the room overfills the canvas height. */
+  const scaleNow = (): number =>
+    cam.zoom > 0 ? cam.zoom : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.ceil(canvas.height / ROOM_H)));
+  const clampCam = (): void => {
+    cam.cx = Math.min(ROOM_W, Math.max(0, cam.cx));
+    cam.cy = Math.min(ROOM_H, Math.max(0, cam.cy));
+  };
+  const origin = (scale: number): { ox: number; oy: number } => ({
+    ox: Math.round(canvas.width / 2 - cam.cx * scale),
+    oy: Math.round(canvas.height / 2 - cam.cy * scale),
+  });
 
   return {
     draw(snap, now) {
       const W = canvas.width, H = canvas.height;
-      const fit = Math.min(W / ROOM_W, H / ROOM_H);
-      const scale = fit >= 1 ? Math.floor(fit) : fit;
-      const ox = Math.round((W - ROOM_W * scale) / 2), oy = Math.round((H - ROOM_H * scale) / 2);
+      const scale = scaleNow();
+      const { ox, oy } = origin(scale);
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.imageSmoothingEnabled = false;
       g.fillStyle = FLOOR_DARKEST;
@@ -254,11 +310,11 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       if (opts.dark) {
         g.setTransform(1, 0, 0, 1, 0, 0);
         g.globalCompositeOperation = "multiply";
-        g.fillStyle = "#4b5c96";
+        g.fillStyle = eveningTint(opts.brightness);
         g.fillRect(0, 0, W, H);
         g.globalCompositeOperation = "source-over";
         g.setTransform(scale, 0, 0, scale, ox, oy);
-        drawGlows(g);
+        drawGlows(g, snap, opts.brightness);
       }
 
       const bob = Math.floor((1 + Math.sin(now / 220)) / 2);
@@ -284,6 +340,35 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
     },
     setOptions(next) {
       Object.assign(opts, next);
+    },
+    panBy(dx, dy) {
+      const scale = scaleNow();
+      cam.cx -= dx / scale;
+      cam.cy -= dy / scale;
+      clampCam();
+    },
+    zoomAt(steps, px, py) {
+      const from = scaleNow();
+      const to = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, from + Math.sign(steps)));
+      if (to === from) return;
+      // keep the room point under (px, py) fixed
+      const { ox, oy } = origin(from);
+      const rx = (px - ox) / from, ry = (py - oy) / from;
+      cam.zoom = to;
+      cam.cx = rx - (px - canvas.width / 2) / to;
+      cam.cy = ry - (py - canvas.height / 2) / to;
+      clampCam();
+    },
+    camera() {
+      return { ...cam };
+    },
+    setCamera(next) {
+      if (typeof next.cx === "number" && Number.isFinite(next.cx)) cam.cx = next.cx;
+      if (typeof next.cy === "number" && Number.isFinite(next.cy)) cam.cy = next.cy;
+      if (typeof next.zoom === "number" && Number.isFinite(next.zoom)) {
+        cam.zoom = next.zoom <= 0 ? 0 : Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.round(next.zoom)));
+      }
+      clampCam();
     },
   };
 }

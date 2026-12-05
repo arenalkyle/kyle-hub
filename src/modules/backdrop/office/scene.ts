@@ -2,11 +2,32 @@ import type { BackdropService, Hub, SceneHandle } from "../../../core";
 import { normalizeFps } from "../../../core/domain/fps";
 import { OfficeSim } from "../../../core/domain/office";
 import { createOfficeBridge } from "./bridge";
-import { createOfficeRenderer } from "./renderer";
+import { attachCameraControls } from "./controls";
+import { createOfficeRenderer, type Camera } from "./renderer";
 
 export interface OfficeMountOptions {
   /** Read live: the backdrop's `office.nameTags` setting. */
   nameTags(): boolean;
+  /** Read live: the backdrop's `office.brightness` setting, 0..1. */
+  brightness(): number;
+}
+
+/** The camera is per machine, not synced with the vault. */
+const CAMERA_KEY = "kyle-hub:office-camera";
+function loadCamera(): Partial<Camera> {
+  try {
+    const raw: unknown = JSON.parse(window.localStorage.getItem(CAMERA_KEY) ?? "null");
+    return raw && typeof raw === "object" ? (raw as Partial<Camera>) : {};
+  } catch {
+    return {};
+  }
+}
+function saveCamera(cam: Camera): void {
+  try {
+    window.localStorage.setItem(CAMERA_KEY, JSON.stringify(cam));
+  } catch {
+    // storage full or blocked: the camera just is not remembered
+  }
 }
 
 /** Wall-clock local day key for the paper reset (the sim's own clock is monotonic). */
@@ -20,7 +41,13 @@ const isDark = (): boolean => document.body.classList.contains("theme-dark");
 /** Canvas, frame loop and subscriptions; the event-to-sim mapping lives in bridge.ts. */
 export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions): SceneHandle {
   const canvas = el.createEl("canvas", { cls: "kh-backdrop-office" });
-  const renderer = createOfficeRenderer(canvas, { nameTags: opts.nameTags(), dark: isDark() });
+  const renderer = createOfficeRenderer(canvas, {
+    nameTags: opts.nameTags(),
+    dark: isDark(),
+    brightness: opts.brightness(),
+  });
+  renderer.setCamera(loadCamera());
+  const detachControls = attachCameraControls(canvas, renderer, saveCamera);
   const sim = new OfficeSim({ dayKey });
   const sessions = hub.services.get("sessions");
   const bridge = createOfficeBridge(sim, (id) => sessions?.get(id));
@@ -68,7 +95,7 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
     }),
   ];
   if (sessions) offs.push(sessions.onState((info) => bridge.observe(info)));
-  if (backdrop) offs.push(backdrop.onChange(() => renderer.setOptions({ nameTags: opts.nameTags() })));
+  if (backdrop) offs.push(backdrop.onChange(() => renderer.setOptions({ nameTags: opts.nameTags(), brightness: opts.brightness() })));
 
   const theme = new MutationObserver(() => renderer.setOptions({ dark: isDark() }));
   theme.observe(document.body, { attributes: true, attributeFilter: ["class"] });
@@ -99,6 +126,7 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
       disposed = true;
       sync();
       document.removeEventListener("visibilitychange", sync);
+      detachControls();
       ro.disconnect();
       io.disconnect();
       theme.disconnect();

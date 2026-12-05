@@ -12,19 +12,27 @@ Decisions are in [ADR-0015](../adr/0015-backdrop-scenes.md); phases in [PHASES.m
 ## Room map
 
 ```
-    x 012345678901234567
-y0    PKKKK.FF....D.RRRW
-y1    ..B...............
-y2    .bBM..............
-y3    ..B...............
-y4    ..................
-y5    s....dd.dd.dd.dd..
-y6    s....wi.wi.wi.wi..
-y7    s.................
-y8    s.................
-y9    s....dd.dd.dd.dd..
-y10   .....wi.wi.wi.wi..
-y11   P................P
+    x 01234567890123456789012345678901
+y0    PKKKK.FF..P.....D.....P.RRRR.W.P
+y1    ..B.............................
+y2    .bBM............................
+y3    ..B.............................
+y4    ................................
+y5    ................................
+y6    s.......dd...dd...dd...dd...dd..
+y7    s.......wi...wi...wi...wi...wi..
+y8    s...............................
+y9    s...............................
+y10   s...............................
+y11   s.......dd...dd...dd...dd...dd..
+y12   s.......wi...wi...wi...wi...wi..
+y13   s...............................
+y14   ................................
+y15   ................................
+y16   ........dd...dd...dd...dd...dd..
+y17   ........wi...wi...wi...wi...wi..
+y18   ................................
+y19   P.......P.......P.......P......P
 ```
 
 Legend (blocked = not walkable):
@@ -37,7 +45,7 @@ Legend (blocked = not walkable):
 | `F` | filing cabinet | yes |
 | `R` | server rack (LEDs blink) | yes |
 | `W` | water cooler | yes |
-| `D` | door tile (opening in the `y = 0` wall); characters spawn at `(12, -1)` and step onto it | no |
+| `D` | door tile (opening in the `y = 0` wall); characters spawn at `(16, -1)` and step onto it | no |
 | `B` | boss desk (one 1x3 desk along x = 2, y = 1..3, big monitor, nameplate, paper stack) | yes |
 | `b` | boss seat; boss faces `SE` | no (never pathed through: treat as blocked for others) |
 | `M` | paper drop point; a deliverer stands here facing `NW` | no |
@@ -46,9 +54,9 @@ Legend (blocked = not walkable):
 | `i` | intern stool, beside a worker seat; faces `NE` | no |
 | `s` | standing desk (overflow); stand at the tile `+x` of it (`(1, y)`), facing `NW` | yes |
 
-- Desks in reading order `(5,5) (8,5) (11,5) (14,5) (5,9) (8,9) (11,9) (14,9)` are worker desks 0..7. Seat of desk `(x, y)` is `(x, y + 1)`; its intern stool is `(x + 1, y + 1)`.
-- Standing slots 0..4: desks `(0, 5..9)`, stand tiles `(1, 5..9)`.
-- Points of interest (access tile = the walkable tile on the `+y` side of the item, facing `NE`): bookshelves `(1,1) (3,1) (4,1)`, filing `(6,1) (7,1)`, servers `(14,1) (15,1) (16,1)`, cooler `(17,1)`. Plants are decoration only.
+- Desks in reading order (rows `y = 6, 11, 16`, columns `x = 8, 13, 18, 23, 28`) are worker desks 0..14. Seat of desk `(x, y)` is `(x, y + 1)`; its intern stool is `(x + 1, y + 1)`.
+- Standing slots 0..7: desks `(0, 6..13)`, stand tiles `(1, 6..13)`. Floor overflow stands in `x = 2..5, y = 4..14`.
+- Points of interest (access tile = the walkable tile on the `+y` side of the item, facing `NE`): bookshelves `(1,1) (3,1) (4,1)`, filing `(6,1) (7,1)`, servers `(24,1) .. (27,1)`, cooler `(29,1)`. Plants are decoration only.
 - Walls get a couple of windows and a wall clock (decoration).
 
 ## Domain (`src/core/domain/office/`, pure, no DOM)
