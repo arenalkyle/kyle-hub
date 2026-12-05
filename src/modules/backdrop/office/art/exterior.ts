@@ -1,11 +1,11 @@
-// The grounds around the office: grass, a sidewalk along the two open (front) sides, a road on the right, a parking
-// lot on the left, and trees, bushes, lamps, benches and parked cars. Ground tiles are 32x16 diamonds like the floor;
+// The grounds around the office, one storey below it (the office is an upper floor): a lawn strip and a sidewalk along
+// the two open (front) sides, a two-lane road on the right, a park on the left, and trees, shrubs, lamps, benches, cars. Ground tiles are 32x16 diamonds like the floor;
 // props are kit art anchored at their footprint centre. Everything here is static, so the renderer bakes it once.
 import type { Palette } from "../pixel";
 import { Kit, shade, solid, type Style } from "./kit";
 import type { SpriteArt } from "./furniture";
 
-export type GroundKind = "grass" | "walk" | "road" | "lot";
+export type GroundKind = "grass" | "walk" | "road";
 
 export interface GroundTile {
   rows: string[];
@@ -59,11 +59,10 @@ const walk: Painter = (u, v, px, py, tx, ty) => {
   return r < 0.1 ? "b" : "a";
 };
 
-/** Asphalt; `line` paints a dashed centre line along the tile's u = 0 edge, `stall` a parking-bay line on v = 0. */
-function asphalt(line: "dash" | "stall" | undefined): Painter {
+/** Asphalt; `dash` paints the dashed centre line along the tile's u = 0 edge. */
+function asphalt(line: "dash" | undefined): Painter {
   return (u, v, px, py, tx, ty) => {
     if (line === "dash" && u < 0.07 && v > 0.2 && v < 0.75) return "y";
-    if (line === "stall" && v < 0.08 && u > 0.08) return "w";
     const r = hash(px + tx * 32, py + ty * 16, 11);
     if (r > 0.93) return "c";
     return r < 0.2 ? "b" : "a";
@@ -73,7 +72,7 @@ function asphalt(line: "dash" | "stall" | undefined): Painter {
 const groundCache = new Map<string, GroundTile>();
 
 /** One ground diamond. `tx, ty` seed the texture so neighbouring tiles differ; `line` marks road paint. */
-export function groundTile(kind: GroundKind, tx: number, ty: number, line?: "dash" | "stall"): GroundTile {
+export function groundTile(kind: GroundKind, tx: number, ty: number, line?: "dash"): GroundTile {
   const variant = Math.floor(hash(tx, ty, 1) * 4);
   const key = `${kind}:${variant}:${line ?? ""}`;
   const hit = groundCache.get(key);
@@ -95,17 +94,34 @@ export function groundTile(kind: GroundKind, tx: number, ty: number, line?: "das
   return out;
 }
 
+/** The office is an upper floor: street level is this many px below the office floor (one storey of facade). */
+export const ELEVATION = 72;
+
+/** Street plan, outward from the building's two open (front) sides: 2 tiles of lawn, then a 2-tile sidewalk. */
+const LAWN = 2, WALK = 2;
+/** On the right side the sidewalk is followed by a two-lane road (2 tiles a lane) and a far sidewalk. */
+const ROAD = 4, FAR_WALK = 2;
+export const ROAD_FROM = LAWN + WALK;
+
 /**
- * Ground kind of a tile outside a `w x h` room (undefined inside it). The front sides (x >= w, y >= h) get a
- * two-tile sidewalk; past the right sidewalk runs a four-lane-wide road; in front of the left sidewalk is a parking lot.
+ * Ground kind of a tile at street level outside a `w x h` building (undefined under the building). Behind the back
+ * walls is grass; the front sides get a lawn strip against the building, a sidewalk, and on the right a road.
  */
-export function groundAt(x: number, y: number, w: number, h: number): { kind: GroundKind; line?: "dash" | "stall" } | undefined {
+export function groundAt(x: number, y: number, w: number, h: number): { kind: GroundKind; line?: "dash" } | undefined {
   if (x >= 0 && y >= 0 && x < w && y < h) return undefined;
-  const front = x >= w || y >= h;
-  if (front && x < w + 2 && y < h + 2 && x >= -2 && y >= -2) return { kind: "walk" };
-  if (x >= w + 2 && x < w + 6) return x === w + 4 && y % 3 !== 0 ? { kind: "road", line: "dash" } : { kind: "road" };
-  if (x >= w + 6 && x < w + 8 && y < h + 8) return { kind: "walk" };
-  if (y >= h + 2 && y < h + 8 && x >= 4 && x < w - 4) return { kind: "lot", ...(y === h + 2 || y === h + 5 ? { line: "stall" as const } : {}) };
+  const ring = (d: number): GroundKind => (d < LAWN ? "grass" : d < LAWN + WALK ? "walk" : "grass");
+  if (x >= w) {
+    const dx = x - w;
+    if (dx < ROAD_FROM) {
+      // the near sidewalk turns the corner onto the left side
+      const a = ring(dx), b = y >= h ? ring(y - h) : "grass";
+      return { kind: a === "walk" || (b === "walk" && dx < ROAD_FROM) ? "walk" : "grass" };
+    }
+    if (dx < ROAD_FROM + ROAD) return dx === ROAD_FROM + ROAD / 2 && ((y % 3) + 3) % 3 !== 0 ? { kind: "road", line: "dash" } : { kind: "road" };
+    if (dx < ROAD_FROM + ROAD + FAR_WALK) return { kind: "walk" };
+    return { kind: "grass" };
+  }
+  if (y >= h) return { kind: ring(y - h) };
   return { kind: "grass" };
 }
 
@@ -113,31 +129,40 @@ export function groundAt(x: number, y: number, w: number, h: number): { kind: Gr
 export function exteriorProps(w: number, h: number): ExteriorProp[] {
   const out: ExteriorProp[] = [];
   const add = (kind: ExteriorKind, x: number, y: number, pw = 1, ph = 1): void => {
-    out.push({ kind, x, y, w: pw, h: ph, variant: Math.floor(hash(x, y, 17) * 4) });
+    out.push({ kind, x, y, w: pw, h: ph, variant: Math.floor(hash(Math.round(x * 2), Math.round(y * 2), 17) * 4) });
   };
-  // behind the back walls: two staggered rows of trees, so their crowns show over the walls
-  for (let x = -2; x < w + 4; x += 4) {
-    add(hash(x, 1, 2) > 0.3 ? "tree" : "pine", x, -3 - (x % 8 === 0 ? 0 : 1));
-    if (hash(x, 2, 2) > 0.35) add("pine", x + 2, -7 - Math.floor(hash(x, 3, 2) * 3));
+  // behind the back walls: a deep wood, far enough back that the crowns clear the walls
+  for (let x = -6; x < w + 6; x += 3) for (const row of [6, 9, 12]) {
+    if (hash(x, row, 2) < 0.25) continue;
+    const y = -row - Math.floor(hash(x, row, 3) * 2);
+    add(hash(x, row, 4) > 0.45 ? "pine" : "tree", x + Math.floor(hash(x, row, 5) * 2), y);
   }
-  for (let y = 2; y < h + 2; y += 4) {
-    add(hash(1, y, 2) > 0.3 ? "tree" : "pine", -3 - (y % 8 === 0 ? 0 : 1), y);
-    if (hash(2, y, 2) > 0.35) add("pine", -7 - Math.floor(hash(3, y, 2) * 3), y + 2);
+  for (let y = -4; y < h + 4; y += 3) for (const col of [6, 9, 12]) {
+    if (hash(col, y, 2) < 0.25) continue;
+    const x = -col - Math.floor(hash(col, y, 3) * 2);
+    add(hash(col, y, 4) > 0.45 ? "pine" : "tree", x, y + Math.floor(hash(col, y, 5) * 2));
   }
-  // street lamps on the sidewalks
-  for (let y = 2; y < h; y += 7) add("lamp", w + 1, y);
-  for (let x = 2; x < w; x += 7) add("lamp", x, h + 1);
-  // parked cars along the far kerb of the road (nose along y) and in the lot's two rows of bays
-  for (let y = 1; y < h + 4; y += 3) if (hash(w, y, 23) > 0.45) add("car", w + 5, y, 1, 2);
-  for (const row of [h + 2, h + 5]) {
-    for (let x = 5; x < w - 5; x += 1) if (hash(x, row, 29) > 0.68) add("car", x, row, 1, 2);
+  // a hedge of shrubs on the lawn strip against the building
+  for (let y = 1; y < h; y += 3) add("bush", w + 0.5, y);
+  for (let x = 1; x < w; x += 3) add("bush", x, h + 0.5);
+  // street lamps on the near sidewalks and the far sidewalk
+  for (let y = 3; y < h + 6; y += 8) add("lamp", w + LAWN + WALK - 1, y);
+  for (let x = 3; x < w; x += 8) add("lamp", x, h + LAWN + WALK - 1);
+  for (let y = 0; y < h + 10; y += 8) add("lamp", w + ROAD_FROM + ROAD, y);
+  // a few cars, each centred in its lane and pointing along the road
+  const lanes = [w + ROAD_FROM + 0.5, w + ROAD_FROM + ROAD / 2 + 0.5];
+  for (const [lane, y] of [[0, 4], [1, 15], [0, 27], [1, 36], [0, h + 9]] as const) add("car", lanes[lane] as number, y, 1, 2);
+  // the park on the left side: benches on the sidewalk's outer edge, shrubs and trees beyond
+  for (let x = 6; x < w - 4; x += 11) add("bench", x, h + LAWN + WALK + 0.5, 2, 1);
+  for (let x = 0; x < w + 2; x += 2) {
+    if (hash(x, h, 31) > 0.55) add("bush", x, h + LAWN + WALK + 2);
+    if (hash(x, h, 41) > 0.35) add(hash(x, h, 43) > 0.5 ? "tree" : "pine", x, h + LAWN + WALK + 4 + Math.floor(hash(h, x, 41) * 6));
   }
-  // benches and bushes along the left sidewalk, trees across the road and beyond the lot
-  for (let x = 6; x < w - 6; x += 12) add("bench", x, h + 8);
-  for (let x = 0; x < w + 6; x += 3) if (hash(x, h, 31) > 0.4) add("bush", x, h + 9);
-  for (let y = -1; y < h + 8; y += 3) add(hash(w, y, 37) > 0.5 ? "tree" : "pine", w + 9 + Math.floor(hash(y, w, 37) * 3), y);
-  for (let x = -1; x < w + 8; x += 4) add(hash(x, h, 41) > 0.5 ? "tree" : "pine", x, h + 11 + Math.floor(hash(h, x, 41) * 3));
-  for (let y = h - 2; y < h + 8; y += 3) add("bush", -2, y);
+  // trees past the far sidewalk
+  for (let y = -2; y < h + 14; y += 2) {
+    if (hash(w, y, 37) < 0.3) continue;
+    add(hash(w, y, 39) > 0.5 ? "tree" : "pine", w + ROAD_FROM + ROAD + FAR_WALK + 1 + Math.floor(hash(y, w, 37) * 5), y);
+  }
   return out;
 }
 

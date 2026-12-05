@@ -9,16 +9,29 @@ describe("office grounds", () => {
     expect(groundAt(W - 1, H - 1, W, H)).toBeUndefined();
   });
 
-  it("runs a sidewalk along both open sides, a road past the right one and a lot in front of the left one", () => {
-    expect(groundAt(W, 10, W, H)?.kind).toBe("walk");
-    expect(groundAt(10, H + 1, W, H)?.kind).toBe("walk");
-    expect(groundAt(W + 3, 10, W, H)?.kind).toBe("road");
-    expect(groundAt(20, H + 3, W, H)?.kind).toBe("lot");
+  it("leaves a lawn strip against the building, then a sidewalk, and on the right a road beyond the sidewalk", () => {
+    expect(groundAt(W, 10, W, H)?.kind).toBe("grass");
+    expect(groundAt(W + 2, 10, W, H)?.kind).toBe("walk");
+    expect(groundAt(10, H + 1, W, H)?.kind).toBe("grass");
+    expect(groundAt(10, H + 3, W, H)?.kind).toBe("walk");
+    expect(groundAt(W + 5, 10, W, H)?.kind).toBe("road");
+    expect(groundAt(W + 2, H + 6, W, H)?.kind).toBe("walk"); // the sidewalk turns the corner
     expect(groundAt(-4, 10, W, H)?.kind).toBe("grass");
   });
 
+  it("keeps cars few, on the road, one lane each and never straddling the centre line", () => {
+    const cars = exteriorProps(W, H).filter((p) => p.kind === "car");
+    expect(cars.length).toBeLessThanOrEqual(6);
+    for (const c of cars) {
+      const centre = c.x + c.w / 2;
+      for (const t of [Math.floor(c.x + 0.01), Math.floor(c.x + c.w - 0.01)]) expect(groundAt(t, c.y, W, H)?.kind, `car@${c.x},${c.y}`).toBe("road");
+      // lanes are road tiles 4-5 and 6-7 past the building; the centre line is the edge at 6
+      expect([W + 5, W + 7], `car@${c.x},${c.y}`).toContain(centre);
+    }
+  });
+
   it("ground tiles are 32x16 diamonds with every slot in the palette", () => {
-    for (const kind of ["grass", "walk", "road", "lot"] as const) {
+    for (const kind of ["grass", "walk", "road"] as const) {
       const t = groundTile(kind, 3, 5, kind === "road" ? "dash" : undefined);
       expect(t.rows).toHaveLength(16);
       for (const r of t.rows) {

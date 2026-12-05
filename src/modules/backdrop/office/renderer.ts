@@ -18,7 +18,7 @@ import {
   WALL_RIGHT, WALL_RIGHT_CLOCK, WALL_RIGHT_DOOR, WALL_RIGHT_WINDOW,
 } from "./art/tiles";
 import { FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
-import { EXT_TILES, exteriorArt, exteriorProps, GRASS_FILL, groundAt, groundTile, type ExteriorProp } from "./art/exterior";
+import { ELEVATION, EXT_TILES, exteriorArt, exteriorProps, GRASS_FILL, groundAt, groundTile, type ExteriorProp } from "./art/exterior";
 import { BUBBLE_ROWS, PADDLE_FWD_ROWS, PADDLE_UP_ROWS, PAPER_HELD_ROWS } from "./bubble";
 import { bake, colourWord, sprite, type Palette, type Sprite } from "./pixel";
 import { outlineSprite, pickRect, targetBounds, type HitRect, type HitTarget } from "./hit";
@@ -653,31 +653,64 @@ function offscreen(w: number, h: number): { canvas: HTMLCanvasElement; g: Canvas
 function bakeStatic(): HTMLCanvasElement {
   const { canvas, g } = offscreen(ROOM_W, ROOM_H);
   drawFloor(g);
-  drawSlab(g);
   drawWalls(g);
   return canvas;
 }
 
-/** The building's floor slab: a short concrete face under the two open (front) edges, so the room sits on the grounds. */
-function drawSlab(g: CanvasRenderingContext2D): void {
-  const D = 6;
-  const face = (a: { sx: number; sy: number }, b: { sx: number; sy: number }, colour: string): void => {
-    g.fillStyle = colour;
-    g.beginPath();
-    g.moveTo(a.sx, a.sy);
-    g.lineTo(b.sx, b.sy);
-    g.lineTo(b.sx, b.sy + D);
-    g.lineTo(a.sx, a.sy + D);
-    g.closePath();
-    g.fill();
-    g.fillStyle = OUTLINE;
-    for (let x = Math.min(a.sx, b.sx); x < Math.max(a.sx, b.sx); x++) {
-      const t = (x - a.sx) / (b.sx - a.sx);
-      g.fillRect(x, Math.round(a.sy + (b.sy - a.sy) * t) + D - 1, 1, 1);
+/**
+ * The storey below the office: a facade under the two open (front) edges, from street level (ELEVATION px down) up to
+ * the floor edge, with a window per tile, a cornice, a plinth and the street entrance on the right side.
+ */
+function drawFacade(g: CanvasRenderingContext2D): void {
+  const E = ELEVATION;
+  const CORNICE = 7, PLINTH = 3, WIN_LO = 20, WIN_HI = E - 17;
+  const door = Math.floor(GRID_H / 2);
+  type Pal = { wall: string; cornice: string; plinth: string; glass: string; shine: string; frame: string; sill: string };
+  const lit: Pal = { wall: "#d8c7a8", cornice: "#b8af9f", plinth: "#6e675d", glass: "#4d6f8f", shine: "#9cc0dc", frame: "#4a423a", sill: "#efe6d2" };
+  const dim: Pal = { wall: "#a9997f", cornice: "#8f877a", plinth: "#57514a", glass: "#3c5a75", shine: "#7ea2be", frame: "#3a3430", sill: "#c4b9a2" };
+  /** One pixel column of a face: `top` is the floor edge's screen y, `f` the column within its tile, `entrance` a door bay. */
+  const column = (x: number, top: number, f: number, p: Pal, entrance: boolean): void => {
+    const yOf = (z: number): number => top + (E - z);
+    const band = (z0: number, z1: number, c: string): void => {
+      g.fillStyle = c;
+      g.fillRect(x, yOf(z1), 1, z1 - z0);
+    };
+    band(0, E, p.wall);
+    // the cornice reaches 2 px up under the floor edge, so the floor's stepped edge leaves no gap (the floor covers it)
+    band(E - CORNICE, E + 2, p.cornice);
+    band(0, PLINTH, p.plinth);
+    if (entrance) {
+      if (f >= 1 && f < 15) {
+        band(PLINTH, 40, f === 1 || f === 14 || f === 8 ? p.frame : p.glass);
+        band(36, 38, p.shine);
+        band(40, 42, p.frame);
+        band(42, 46, "#c0504d"); // awning
+      }
+    } else if (f >= 3 && f < 13) {
+      band(WIN_LO - 1, WIN_LO, p.sill);
+      band(WIN_LO, WIN_HI, f === 3 || f === 12 || f === 8 ? p.frame : p.glass);
+      if (f > 3 && f < 8) band(WIN_HI - 6, WIN_HI - 3, p.shine);
+      band(WIN_HI, WIN_HI + 1, p.frame);
     }
+    g.fillStyle = OUTLINE;
+    g.fillRect(x, top - 0, 1, 1);
+    g.fillRect(x, top + E, 1, 1);
   };
-  face(project(0, GRID_H), project(GRID_W, GRID_H), "#a49c8e");
-  face(project(GRID_W, GRID_H), project(GRID_W, 0), "#7d766a");
+  // left-front face (plane y = GRID_H), lit: from the left corner to the front corner, rising 1 px per 2 columns
+  const a = project(0, GRID_H);
+  for (let c = 0; c < GRID_W * 16; c++) column(a.sx + c, Math.round(a.sy + c / 2), c % 16, lit, false);
+  // right-front face (plane x = GRID_W), in shade: from the front corner up to the right corner
+  const b = project(GRID_W, GRID_H);
+  for (let c = 0; c < GRID_H * 16; c++) {
+    const tile = GRID_H - 1 - Math.floor(c / 16);
+    column(b.sx + c, Math.round(b.sy - c / 2), 15 - (c % 16), dim, tile === door || tile === door - 1);
+  }
+  // the building's front corner and its outer corners
+  g.fillStyle = OUTLINE;
+  g.fillRect(b.sx, b.sy, 1, E);
+  g.fillRect(a.sx, a.sy, 1, E);
+  const r = project(GRID_W, 0);
+  g.fillRect(r.sx, r.sy, 1, E);
 }
 
 const EXT_PROPS: readonly ExteriorProp[] = exteriorProps(GRID_W, GRID_H);
@@ -693,12 +726,12 @@ function drawExteriorProps(g: CanvasRenderingContext2D, props: readonly Exterior
       extSprites.set(key, s);
     }
     const { sx, sy } = project(p.x + p.w / 2, p.y + p.h / 2);
-    g.drawImage(bake(s, false), Math.round(sx - art.ax), Math.round(sy - art.ay));
+    g.drawImage(bake(s, false), Math.round(sx - art.ax), Math.round(sy + ELEVATION - art.ay));
   }
 }
 
 /**
- * The grounds, baked at base scale on a canvas `EXT_PX` larger than the room box on each side (base point (0, 0) is
+ * The grounds (street level, ELEVATION px below the office floor), baked at base scale on a canvas `EXT_PX` larger than the room box on each side (base point (0, 0) is
  * at (EXT_PX, EXT_PX)). `back` holds the ground and the props behind the walls (drawn before the room); `front` the
  * props on the open sides (drawn after everything in the room, which is always behind them).
  */
@@ -711,7 +744,8 @@ function bakeGrounds(): { back: HTMLCanvasElement; front: HTMLCanvasElement } {
   front.g.translate(EXT_PX, EXT_PX);
   const span = Math.ceil((ROOM_W + ROOM_H) / 16) + EXT_TILES * 2;
   for (let y = -span; y < GRID_H + span; y++) for (let x = -span; x < GRID_W + span; x++) {
-    const { sx, sy } = project(x, y);
+    const { sx } = project(x, y);
+    const sy = project(x, y).sy + ELEVATION;
     if (sx + 16 < -EXT_PX || sx - 16 > ROOM_W + EXT_PX || sy + 16 < -EXT_PX || sy > ROOM_H + EXT_PX) continue;
     const gk = groundAt(x, y, GRID_W, GRID_H);
     if (!gk) continue;
@@ -724,6 +758,7 @@ function bakeGrounds(): { back: HTMLCanvasElement; front: HTMLCanvasElement } {
     back.g.drawImage(bake(s, false), sx - 16, sy);
   }
   drawExteriorProps(back.g, EXT_PROPS.filter((p) => p.x < GRID_W && p.y < GRID_H));
+  drawFacade(back.g);
   drawExteriorProps(front.g, EXT_PROPS.filter((p) => p.x >= GRID_W || p.y >= GRID_H));
   return { back: back.canvas, front: front.canvas };
 }

@@ -30,15 +30,31 @@ export function attachCameraControls(
   const down = (e: PointerEvent): void => {
     if (e.button !== 0) return;
     drag = { id: e.pointerId, x: e.clientX, y: e.clientY, press: startPress(e.clientX, e.clientY) };
-    canvas.setPointerCapture(e.pointerId);
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // capture can fail (e.g. some X11 setups); the window listeners below still follow the drag
+    }
     e.preventDefault();
   };
+  // Moves and releases are followed on the window as well as the canvas: without capture the pointer leaves the
+  // canvas (or lands on an overlay) mid-drag and the canvas alone would never see the rest of the drag.
+  /** The same event reaches the canvas and then the window: handle each once. */
+  let seen: Event | undefined;
+  const once = (e: Event): boolean => {
+    if (e === seen) return false;
+    seen = e;
+    return true;
+  };
+  /** Mouse input is one pointer whatever id it reports (X11 can give the press and the moves different ids). */
+  const samePointer = (e: PointerEvent): boolean => !!drag && (e.pointerId === drag.id || e.pointerType === "mouse");
   const move = (e: PointerEvent): void => {
+    if (!once(e)) return;
     if (!drag) {
-      pointer.onHover?.(local(e));
+      if (e.currentTarget === canvas) pointer.onHover?.(local(e));
       return;
     }
-    if (e.pointerId !== drag.id) return;
+    if (!samePointer(e)) return;
     if (!drag.press.dragging) {
       if (!drag.press.move(e.clientX, e.clientY)) return;
       canvas.classList.add("is-dragging");
@@ -49,15 +65,25 @@ export function attachCameraControls(
     drag.x = e.clientX;
     drag.y = e.clientY;
   };
-  const up = (e: PointerEvent): void => {
-    if (!drag || e.pointerId !== drag.id) return;
+  function up(e: PointerEvent): void {
+    if (!once(e)) return;
+    if (!drag || !samePointer(e)) return;
     const wasDrag = drag.press.dragging;
     drag = undefined;
     canvas.classList.remove("is-dragging");
-    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    try {
+      if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    } catch {
+      // nothing captured
+    }
     if (wasDrag) onSettle(renderer.camera());
-    else if (e.type === "pointerup") pointer.onClick?.(local(e).x, local(e).y);
-  };
+    else if (e.type === "pointerup" && e.currentTarget === canvas) pointer.onClick?.(local(e).x, local(e).y);
+  }
+  /** A cancel mid-drag (the browser took the gesture over) ends the pan but keeps where it got to. */
+  const cancel = (e: PointerEvent): void => up(e);
+  // Stop the browser starting its own gesture (text selection, a native drag of an ancestor) on a press: on Linux
+  // that cancels the pointer stream a few pixels in, so the pan never starts.
+  const noNative = (e: Event): void => e.preventDefault();
   const leave = (): void => {
     if (!drag) pointer.onHover?.(undefined);
   };
@@ -78,10 +104,16 @@ export function attachCameraControls(
     onSettle(renderer.camera());
   };
 
+  const win = canvas.ownerDocument.defaultView ?? window;
   canvas.addEventListener("pointerdown", down);
   canvas.addEventListener("pointermove", move);
   canvas.addEventListener("pointerup", up);
-  canvas.addEventListener("pointercancel", up);
+  canvas.addEventListener("pointercancel", cancel);
+  win.addEventListener("pointermove", move);
+  win.addEventListener("pointerup", up);
+  canvas.addEventListener("mousedown", noNative);
+  canvas.addEventListener("dragstart", noNative);
+  canvas.addEventListener("selectstart", noNative);
   canvas.addEventListener("pointerleave", leave);
   canvas.addEventListener("wheel", wheel, { passive: false });
   canvas.addEventListener("dblclick", reset);
@@ -89,7 +121,12 @@ export function attachCameraControls(
     canvas.removeEventListener("pointerdown", down);
     canvas.removeEventListener("pointermove", move);
     canvas.removeEventListener("pointerup", up);
-    canvas.removeEventListener("pointercancel", up);
+    canvas.removeEventListener("pointercancel", cancel);
+    win.removeEventListener("pointermove", move);
+    win.removeEventListener("pointerup", up);
+    canvas.removeEventListener("mousedown", noNative);
+    canvas.removeEventListener("dragstart", noNative);
+    canvas.removeEventListener("selectstart", noNative);
     canvas.removeEventListener("pointerleave", leave);
     canvas.removeEventListener("wheel", wheel);
     canvas.removeEventListener("dblclick", reset);
