@@ -4,6 +4,9 @@
 import type { OfficeSnapshot } from "../../../core/domain/office";
 import { attachCameraControls } from "./controls";
 import type { HitTarget } from "./hit";
+import { createPanels, noActions, type PanelActions } from "./panelView";
+import type { PanelId } from "./panels";
+import { arcadeScoreLine, spendQuip } from "./panels";
 import { createPopover, type Popover, type PopoverSpec } from "./popover";
 import type { Camera, OfficeRenderer, Picked } from "./renderer";
 import { nextLight, quip, type LightMode, type ToyState } from "./toys";
@@ -17,6 +20,12 @@ export interface ClickEffects {
   focusSession(id: string): void;
   startMatch(table: number): boolean;
   openPopover(spec: PopoverSpec): void;
+  /** Opens one of the live-data panels (26.2). */
+  openPanel(id: PanelId, anchor: { sx: number; sy: number }, key: string): void;
+  /** Sessions that ended today, when ccData has the count. */
+  closedToday?: number;
+  /** Today's spend in USD, when ccData has it. */
+  spendToday?: number;
   /** Evening lighting is currently shown (theme or switch). */
   dark: boolean;
   light: LightMode | undefined;
@@ -39,8 +48,11 @@ export function runClick(p: Picked, fx: ClickEffects): string {
       fx.focusSession(t.ref);
       return "focus";
     }
-    if (t.type === "boss") say("Boss", `${fx.snap.boss.papers} papers delivered today`);
-    else say("Visitor", "Just passing through for a game.");
+    if (t.type === "boss") {
+      fx.openPanel("boss", anchor, t.id);
+      return "boss";
+    }
+    say("Visitor", "Just passing through for a game.");
     return "info";
   }
   switch (t.type) {
@@ -62,13 +74,35 @@ export function runClick(p: Picked, fx: ClickEffects): string {
       return ok ? "match" : "busy";
     }
     case "arcade":
-      say("High score", `${fx.snap.boss.papers} sessions closed today`, "Insert coin to play.");
+      say("High score", arcadeScoreLine(fx.closedToday, fx.snap.boss.papers), "Insert coin to play.");
       return "arcade";
     case "vending":
-    case "coffeeMachine":
+    case "coffeeMachine": {
       fx.toys.start(t.id, fx.now);
-      say(t.label, quip(t.type, hashStr(t.id) + Math.floor(fx.now / 1000)));
+      const n = hashStr(t.id) + Math.floor(fx.now / 1000);
+      const money = spendQuip(fx.spendToday);
+      say(t.label, quip(t.type, n), ...(money && n % 3 === 0 ? [money] : []));
       return "snack";
+    }
+    case "bossDesk":
+      fx.openPanel("boss", anchor, t.id);
+      return "boss";
+    case "server":
+      fx.openPanel("system", anchor, t.id);
+      return "system";
+    case "whiteboard":
+    case "bookshelf":
+      fx.openPanel("brain", anchor, t.id);
+      return "brain";
+    case "tv":
+      fx.openPanel("spend", anchor, t.id);
+      return "spend";
+    case "corkBoard":
+      fx.openPanel("queue", anchor, t.id);
+      return "queue";
+    case "reception":
+      fx.openPanel("door", anchor, t.id);
+      return "door";
     default:
       return "none";
   }
@@ -90,9 +124,14 @@ export interface InteractOptions {
   dark(): boolean;
   light(): LightMode | undefined;
   setLight(mode: LightMode): void;
+  /** Live data and actions for the panels; absent in tests (panels then say the data is off). */
+  actions?: PanelActions;
   /** Camera moved by the user (persist it). */
   onSettle?(cam: Camera): void;
 }
+
+/** Prop type whose click opens each panel (the boss is a character). */
+const PANEL_PROP: Partial<Record<PanelId, string>> = { boss: "boss", system: "server", brain: "whiteboard", spend: "tv", queue: "corkBoard", door: "reception" };
 
 export interface Interactions {
   /** Per frame: follows the camera (popover) and re-picks under a still pointer (tooltip, outline). */
@@ -101,6 +140,8 @@ export interface Interactions {
   clickAt(x: number, y: number): void;
   /** Clicks the first drawn target of a prop type; false when none is on screen (preview, tests). */
   activate(type: string): boolean;
+  /** Opens a live-data panel directly (preview). */
+  openPanel(id: PanelId): boolean;
   popover: Popover;
   dispose(): void;
 }
@@ -119,6 +160,8 @@ export function attachInteractions(o: InteractOptions): Interactions {
     },
     view: () => ({ x: 0, y: 0, w: layer.clientWidth, h: layer.clientHeight }),
   });
+  const actions = o.actions ?? noActions;
+  const panels = createPanels(popover, actions, () => o.snapshot().boss.papers);
   const tip = document.createElement("div");
   tip.className = "kh-backdrop-tip";
   tip.hidden = true;
@@ -172,6 +215,9 @@ export function attachInteractions(o: InteractOptions): Interactions {
     focusSession: o.focusSession,
     startMatch: o.startMatch,
     openPopover: (s) => popover.open(s),
+    openPanel: (id, anchor, key) => panels.open(id, anchor, key),
+    closedToday: actions.data().sessionsClosedToday,
+    spendToday: actions.data().spend?.today,
     dark: o.dark(),
     light: o.light(),
     setLight: o.setLight,
@@ -204,6 +250,13 @@ export function attachInteractions(o: InteractOptions): Interactions {
     clickAt,
     activate(type) {
       const p = renderer.find(type);
+      if (!p) return false;
+      runClick(p, effects());
+      return true;
+    },
+    openPanel(id) {
+      const type = PANEL_PROP[id];
+      const p = type ? renderer.find(type) : undefined;
       if (!p) return false;
       runClick(p, effects());
       return true;

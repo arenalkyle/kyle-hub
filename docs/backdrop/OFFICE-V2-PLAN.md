@@ -1,6 +1,6 @@
 # Office v2 + Command Center declutter: plan
 
-Status: **plan, not started** (written 2026-12-05). Phases 22–26 in [PHASES.md](../PHASES.md). Builds on the Office backdrop (phases 20–21, [OFFICE-SPEC.md](OFFICE-SPEC.md), [ADR-0015](../adr/0015-backdrop-scenes.md)).
+Status: **done** (phases 22–26 built 2026-12-05; manual checks pending in live Obsidian). Phases 22–26 in [PHASES.md](../PHASES.md). Builds on the Office backdrop (phases 20–21, [OFFICE-SPEC.md](OFFICE-SPEC.md), [ADR-0015](../adr/0015-backdrop-scenes.md)).
 
 ## Goal
 

@@ -54,6 +54,8 @@ export interface PopoverSpec {
   render?: (body: HTMLElement) => void;
   /** Ready-made content element, appended after the title and lines. */
   content?: HTMLElement;
+  /** Runs once when the popover closes (unsubscribe live updates). */
+  onClose?: () => void;
 }
 
 export interface PopoverHost {
@@ -88,10 +90,12 @@ export function createPopover(parent: HTMLElement, host: PopoverHost): Popover {
   let origin: { x: number; y: number } | undefined;
 
   const close = (): void => {
+    const done = spec?.onClose;
     el?.remove();
     el = undefined;
     spec = undefined;
     origin = undefined;
+    done?.();
   };
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape" && el) {

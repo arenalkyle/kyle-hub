@@ -7,6 +7,7 @@ import { CHAIR_ART, LEATHER_SEAT_Z, SEAT_Z, type ChairKind } from "./art/chairge
 import { BOSS_DESK_Z } from "./art/bossgen";
 import { placeholderArt } from "./art/placeholder";
 import { loungeSeatLayers, propArt } from "./art/propgen";
+import { drawBoardScore, drawNoteCounts, drawSpendScreen, type Displays } from "./displays";
 import { drawArcadeScreen, drawCrtScreen, drawCrtOff, drawRally } from "./animated";
 import { placeTags, type TagBox } from "./tags";
 import { drawList, footprint, pointFootprint, type DepthEntry, type DrawStep, type Footprint } from "./depth";
@@ -57,6 +58,8 @@ export interface OfficeRenderer {
   camera(): Camera;
   /** Server LED blink-rate multiplier (1 = normal; 26.2 feeds CPU load here). Default 0.6, a calm blink. */
   setLedRate(rate: number): void;
+  /** Live numbers for the in-room displays (26.2). */
+  setDisplays(d: Displays): void;
   setCamera(next: Partial<Camera>): void;
   /** The front-most interactive sprite under canvas pixel (px, py) in the last drawn frame (alpha mask, depth order). */
   pick(px: number, py: number): Picked | undefined;
@@ -162,6 +165,8 @@ interface Ctx {
   /** Blink-rate multiplier for server LEDs (25.2 feeds activity here). */
   ledRate: number;
   toys: ToyState;
+  /** Live numbers for the TV, whiteboard and cork-board displays (26.2). */
+  displays: Displays;
   /** Evening lighting is on (theme or light switch). */
   evening: boolean;
 }
@@ -344,6 +349,8 @@ export function buildPropEntries(): Entry[] {
     const { sx, sy } = project(p.x + p.w / 2, p.y + p.h / 2);
     const leds = ph.art.points?.leds;
     const screen = ph.art.areas?.screen;
+    const score = ph.art.areas?.score;
+    const pins = ph.art.points?.notes;
     const table = p.kind === "pingPong" ? L.pingPong.findIndex((t) => t.table.x === p.x && t.table.y === p.y) : -1;
     const pid = `${p.kind}@${p.x},${p.y}`;
     add(pid, footprint(p.x, p.y, p.w, p.h), sx, sy, (g, c) => {
@@ -351,6 +358,9 @@ export function buildPropEntries(): Entry[] {
       if (leds) drawLeds(g, leds, sx, sy, c.now, c.ledRate);
       if (screen && p.kind === "arcade") drawArcadeScreen(g, screen, sx, sy, c.now);
       else if (screen && p.kind === "crt") (c.toys.crtStatic(pid) ? drawCrtScreen : drawCrtOff)(g, screen, sx, sy, c.now);
+      if (screen && p.kind === "tv" && c.displays.spend) drawSpendScreen(g, screen, sx, sy, c.displays.spend);
+      if (score && p.kind === "whiteboard" && c.displays.brainScore !== undefined) drawBoardScore(g, score, sx, sy, c.displays.brainScore);
+      if (pins && p.kind === "corkBoard" && c.displays.notes) drawNoteCounts(g, pins, sx, sy, c.displays.notes);
       if (p.kind === "vending") drawSnack(g, sx, sy, c.toys.progress(pid, c.now, SNACK_MS));
       else if (p.kind === "coffeeMachine") drawPour(g, sx, sy, c.toys.progress(pid, c.now, POUR_MS));
       if (table >= 0) {
@@ -699,6 +709,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
   const cam: Camera = { cx: ROOM_W / 2, cy: ROOM_H / 2, zoom: 0 };
   let staticLayer: HTMLCanvasElement | undefined;
   let ledRate = 0.6;
+  let displays: Displays = {};
   let pools: { brightness: number; canvas: HTMLCanvasElement } | undefined;
   const props = buildPropEntries();
   const seats = seatDefs();
@@ -782,7 +793,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       const seated = new Set<number>();
       for (const c of snap.chars) if (c.pose === "sit-type") seated.add(seatKey(c.x, c.y));
       const evening = eveningOn(opts.dark, opts.light);
-      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated, ledRate, toys, evening };
+      const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated, ledRate, toys, displays, evening };
       const rects: HitRect[] = [];
       sink = { rects, target: undefined };
       try {
@@ -882,6 +893,9 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
     },
     camera() {
       return { ...cam };
+    },
+    setDisplays(d) {
+      displays = d;
     },
     setLedRate(rate) {
       if (Number.isFinite(rate)) ledRate = Math.min(8, Math.max(0.1, rate));

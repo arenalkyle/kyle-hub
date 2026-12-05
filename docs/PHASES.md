@@ -186,7 +186,7 @@ A `backdrop` module with a scene registry behind the Command Center; the 3D brai
 
 Order: 20.1 → 20.2 → 21.1 → 21.2.
 
-## Phase 22–26 — Office v2 + Command Center declutter (planned, no tickets yet)
+## Phase 22–26 — Office v2 + Command Center declutter (done; manual checks pending)
 
 Plan: [docs/backdrop/OFFICE-V2-PLAN.md](backdrop/OFFICE-V2-PLAN.md). The Command Center becomes the office: a ~56x40 room that fills ultrawide and normal views, desk pods, boss office, lounge, games corner, old-tech props, characters that lounge and play ping-pong, clickable objects with live stats (System, Brain vitals, Spend, queue), a small HUD instead of most cards, and a more useful Retro. Sub-phases 22.1–26.2, one sub-agent each.
 
@@ -201,4 +201,4 @@ Sub-phase state (last updated 2026-12-05):
 - 25.1 Lounge: `done`
 - 25.2 Ping-pong + ambient: `done`
 - 26.1 Hit-testing, hover, popovers, worker click: `done`
-- 26.2 Live data in the room: `todo`
+- 26.2 Live data in the room: `done`

@@ -4,6 +4,8 @@ import type { BrainHealth } from "../../core/brain/service";
 import type { Issue, StatusDef } from "../../core/domain/types";
 import type { AccessRecord, HumanOpenEntry, SpendDay } from "../../core/logs/types";
 import { triageIssues } from "../../core/domain/triage";
+import { sparklinePath } from "../../core/domain/spark";
+import type { CcUsageRow } from "../../core/domain/ccData";
 
 /** Read-only slice of the services. Write methods are absent from these types, so the view cannot call them. */
 export interface CommandCenterReader {
@@ -93,18 +95,7 @@ export function spendTotals(spend: readonly SpendDay[], now: Date): SpendTotals 
   return totals;
 }
 
-const fmtNum = (n: number): string => String(Math.round(n * 100) / 100);
-
-/** SVG path data (`M`/`L` commands) for a sparkline in a `0 0 width height` viewBox. Empty input gives "". */
-export function sparklinePath(values: readonly number[], width: number, height: number): string {
-  if (values.length === 0) return "";
-  const max = Math.max(...values, 0);
-  const scale = max > 0 ? max : 1;
-  const step = values.length > 1 ? width / (values.length - 1) : 0;
-  return values
-    .map((v, i) => `${i === 0 ? "M" : "L"}${fmtNum(i * step)} ${fmtNum(height - (Math.max(v, 0) / scale) * height)}`)
-    .join(" ");
-}
+export { sparklinePath };
 
 export const SPARKLINE_WIDTH = 300;
 export const SPARKLINE_HEIGHT = 48;
@@ -126,16 +117,7 @@ export interface AttentionRow {
 }
 
 /** One account's bars (subscription) or dollars (enterprise) on the usage tile. */
-export interface UsageRow {
-  accountId: string;
-  label: string;
-  /** "estimate" unless an official reading was fetched. */
-  source: AccountUsage["source"];
-  /** Subscription accounts: two bars. Enterprise accounts have none. */
-  bars?: { id: "session" | "week"; label: string; percent: number; reset: string }[];
-  /** Enterprise accounts: dollars, never a percent of a plan cap. */
-  dollars?: { today: string; month: string; budget?: string; budgetPercent?: number };
-}
+export type UsageRow = CcUsageRow;
 
 export interface CommandCenterModel {
   tiles: Tile[];

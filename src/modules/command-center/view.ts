@@ -27,6 +27,7 @@ import {
 } from "./model";
 
 import { BrainPopover, brainIconButton } from "./brainPopover";
+import { ccBrain, ccQueue, ccRetro, ccSpend, ccSystem, type CcDataStore } from "./ccData";
 
 export const COMMAND_CENTER_VIEW_TYPE = "kh-command-center-view";
 /** View type of the removed Brain tab; saved workspaces still reference it until migrated (LOCK-79). */
@@ -77,7 +78,10 @@ export class CommandCenterView extends ItemView {
   private backdropOff: (() => void) | undefined;
   /** Brain Vitals menu; lives on the view root so the card repaints don't close it. */
   private menu: BrainPopover | undefined;
-  private sensors = new SensorSampler(SENSOR_HISTORY, () => this.paintSystem());
+  private sensors = new SensorSampler(SENSOR_HISTORY, () => {
+    this.paintSystem();
+    this.store?.publish({ system: ccSystem(this.sensors.history) });
+  });
   /** Latest retro status read on refresh; the Retro card paints from it. */
   private retro: Part<RetroStatus> | undefined;
   /** Perform Retro progress shown in the card; kept across repaints. */
@@ -92,6 +96,7 @@ export class CommandCenterView extends ItemView {
     private hub: Hub,
     private reader: () => CommandCenterReader,
     private focusTicket: (ticketId: string) => Promise<void>,
+    private store?: CcDataStore,
   ) {
     super(leaf);
   }
@@ -129,6 +134,7 @@ export class CommandCenterView extends ItemView {
     this.offs.push(this.hub.events.on("brain:access", (e) => this.onAccess(e)));
     this.offs.push(this.hub.events.on("brain:human-open", (e) => this.addLive({ at: Date.parse(e.t), kind: "human", path: e.path })));
     this.timer = window.setInterval(bump, REFRESH_MS);
+    this.store?.setRetroRunner(() => this.runRetro());
     this.sensors.start();
     await this.refresh();
   }
@@ -147,6 +153,7 @@ export class CommandCenterView extends ItemView {
     this.brainHost = undefined;
     this.scroller?.remove();
     this.scroller = undefined;
+    this.store?.setRetroRunner(undefined);
     this.sensors.stop();
     this.offs.forEach((o) => o());
     this.offs = [];
@@ -168,7 +175,10 @@ export class CommandCenterView extends ItemView {
       } catch {
         inv = undefined;
       }
-      this.paint(buildCommandCenterModel(data, now), inv);
+      const model = buildCommandCenterModel(data, now);
+      this.brainState = { bt: model.tiles.find((t) => t.id === "brain"), inv };
+      this.publishData(model, data.logs.state === "ok" ? data.logs.value.spend : undefined, now, data.usage.state === "ok" ? model.usage : undefined);
+      this.paint(model, inv);
     } catch (e) {
       console.error("kyle-hub: command center refresh failed", e);
       if (!this.isOpen || seq !== this.seq) return;
@@ -288,7 +298,31 @@ export class CommandCenterView extends ItemView {
   private addLive(s: VitalsSample): void {
     if (!this.isOpen) return;
     this.live = mergeVitalsSamples(this.live, [s], Date.now());
+    this.publishBrain();
     this.paintBrain();
+  }
+
+  /** Pushes everything one refresh learned to the `ccData` service (the office reads it; no second poll). */
+  private publishData(m: CommandCenterModel, spend: readonly { day: string; costUsd: number }[] | undefined, now: Date, usage: CommandCenterModel["usage"] | undefined): void {
+    this.store?.publish({
+      ...(spend ? { spend: ccSpend(spend, now) } : {}),
+      ...(usage && usage.state === "ok" ? { usage: usage.value } : {}),
+      queue: ccQueue(m),
+      retro: ccRetro(this.retro, this.retroRun),
+      system: ccSystem(this.sensors.history),
+      ...this.brainPart(),
+    });
+  }
+
+  private brainPart(): { brain?: ReturnType<typeof ccBrain> } {
+    const { bt, inv } = this.brainState;
+    if (!bt || bt.state === "disabled") return {};
+    const score = bt.state === "ok" ? Number(bt.value) : undefined;
+    return { brain: ccBrain(Number.isFinite(score) ? score : undefined, inv, this.live, Date.now()) };
+  }
+
+  private publishBrain(): void {
+    this.store?.publish(this.brainPart());
   }
 
   /** Brain Vitals card: health score, counts, then rates and sparklines over the last hour. Repaints alone on live events. */
@@ -394,12 +428,14 @@ export class CommandCenterView extends ItemView {
   private runRetro(): void {
     const svc = this.reader().retro;
     if (!svc || this.retroRun?.state === "running") return;
-    this.retroRun = { state: "running", text: "Reading recent sessions&" };
+    this.retroRun = { state: "running", text: "Reading recent sessions…" };
+    this.store?.publish({ retro: ccRetro(this.retro, this.retroRun) });
     void this.refresh();
     void svc
       .perform()
       .then((r) => {
         this.retroRun = { state: "done", text: retroSummaryText(r) };
+        this.store?.publish({ retro: ccRetro(this.retro, this.retroRun) });
         new Notice(this.retroRun.text, 8000);
       })
       .catch((e: unknown) => {
@@ -435,7 +471,7 @@ export class CommandCenterView extends ItemView {
     const run = this.retroRun;
     const rs = this.retro?.state === "ok" ? this.retro.value : undefined;
     const since = rs?.sessionsSince ?? 0;
-    const retroText = run?.state === "running" ? "Retro&" : run?.state === "done" ? "Retro done" : run?.state === "error" ? "Retro failed" : since > 0 ? `Retro ${since} new` : "Retro";
+    const retroText = run?.state === "running" ? "Retro…" : run?.state === "done" ? "Retro done" : run?.state === "error" ? "Retro failed" : since > 0 ? `Retro ${since} new` : "Retro";
     chip(retroText, () => this.runRetro(), run ? `is-${run.state}` : rs && since >= rs.nudgeAt ? "is-accent" : "");
   }
 

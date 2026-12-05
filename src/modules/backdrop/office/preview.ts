@@ -1,5 +1,9 @@
 import { OFFICE_LAYOUT, OfficeSim, type CharacterView, type OfficeSnapshot } from "../../../core/domain/office";
+import type { CcSnapshot } from "../../../core/domain/ccData";
+import { displaysFrom, ledRateFromCpu } from "./displays";
 import { attachInteractions } from "./interact";
+import type { PanelActions } from "./panelView";
+import type { PanelId } from "./panels";
 import { createOfficeRenderer, project } from "./renderer";
 import { setLightOverride, ToyState, type LightMode } from "./toys";
 
@@ -13,6 +17,8 @@ import { setLightOverride, ToyState, type LightMode } from "./toys";
  * `?freeze=1` stops after the first frame (stills of toys mid-animation, with `&age=<ms>`). `?light=day|evening` sets the light switch; headless runs cannot hover, so `?hover=<css x>,<css y>` forces a hover there,
  * `?clickat=<css x>,<css y>` clicks there and `?click=<prop type>` (arcade, vending, coffeeMachine, pingPong, lightSwitch, ...) or
  * `?click=character` clicks the first drawn one, all right after the first frame.
+ * Live data (26.2): the preview feeds fake ccData to the TV, whiteboard, cork board and server LEDs (`?cpu=0..100`), and `?popover=server|whiteboard|tv|cork|boss|door` opens that panel after the first frame
+ * (`&press=<button id>` then clicks a panel button, e.g. `door-session` for the confirm step, `retro-run`; `&retro=running|done|error` seeds the boss run state).
  * Drag to pan, wheel to zoom, double-click to reset the view.
  */
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
@@ -40,6 +46,9 @@ function demoChars(now: number): CharacterView[] {
   d.forEach((q, i) => mk(`fr${i}`, i === 1 ? "intern" : "worker", q.seat.x + 0.5, q.seat.y + 0.5, "SW", i === 2 ? "sit-idle" : "sit-type", i + 1));
   return out;
 }
+
+/** A smooth-ish deterministic series for fake data. */
+const wave = (n: number, mid: number, amp: number, seed: number): number[] => Array.from({ length: n }, (_, i) => mid + amp * Math.sin(i * seed + 1) * Math.cos(i * seed * 0.37));
 
 const pick = <T>(xs: readonly T[]): T => xs[Math.floor(Math.random() * xs.length)] as T;
 
@@ -106,7 +115,35 @@ function start(): void {
   let lightNow = light;
   let lastSnap: OfficeSnapshot = { boss: { pose: "type", papers: 0 }, chars: [], matches: [], tick: 0 };
   const layer = document.getElementById("layer") ?? document.body;
+  const retroRun = params.get("retro");
+  const fake: CcSnapshot = {
+    at: Date.now(),
+    system: { cpu: Number(params.get("cpu") ?? 35), ramUsedGb: 21.4, ramTotalGb: 32, gpu: { name: "RTX 4080", load: 23, memUsedMb: 5120, memTotalMb: 16384, tempC: 58, powerW: 96 }, history: { cpu: wave(60, 35, 25, 0.4), ram: wave(60, 20, 3, 0.2), gpuLoad: wave(60, 25, 20, 0.7), gpuTemp: wave(60, 56, 6, 0.3) } },
+    brain: { score: Number(params.get("score") ?? 87), docs: 142, scripts: 12, skills: 9, agents: 6, notesRead: 38, humanOpens: 11, writes: 7, searches: 15, activeAgents: 3 },
+    spend: { today: 6.4, last7: 41.2, last30: 168.9, daily: wave(30, 5, 4, 0.5).map((v) => Math.max(0.2, v)) },
+    usage: [
+      { accountId: "home", label: "Home", source: "estimate", bars: [{ id: "session", label: "Session", percent: 42, reset: "2h 10m" }, { id: "week", label: "Week", percent: 71, reset: "3d" }] },
+      { accountId: "work", label: "Work", source: "estimate", dollars: { today: "$3.10", month: "$88.00", budget: "$200.00", budgetPercent: 44 } },
+    ],
+    queue: { triage: 4, running: 6, needsYou: 2, queue: 11 },
+    retro: { lastRetroAt: new Date(Date.now() - 26 * 3_600_000).toISOString(), sessionsSince: 9, nudgeAt: 8, lastNote: "Brain/retros/2026-12-04-1810.md", ...(retroRun === "running" || retroRun === "done" || retroRun === "error" ? { run: { state: retroRun, text: retroRun === "running" ? "Reading recent sessions…" : retroRun === "done" ? "Retro done: 1 new ticket. Note: Brain/retros/2026-12-05-0900.md." : "Retro failed: LLM capped" } } : {}) },
+    sessionsClosedToday: 5,
+  };
+  const actions: PanelActions = {
+    data: () => fake,
+    subscribe: () => () => undefined,
+    runRetro: () => console.log("run retro"),
+    openNote: (p) => console.log(`open note ${p}`),
+    openTickets: () => console.log("open tickets"),
+    canStartSession: () => true,
+    nextTicket: () => "TIX-12",
+    startSession: () => Promise.resolve({ ok: true, message: "Started Claude 4." }),
+    launchTicket: (id) => Promise.resolve({ ok: true, message: `Launched ${id}.` }),
+  };
+  renderer.setDisplays(displaysFrom(fake));
+  renderer.setLedRate(ledRateFromCpu(fake.system?.cpu ?? 0));
   const interactions = attachInteractions({
+    actions,
     canvas,
     renderer,
     layer,
@@ -209,6 +246,13 @@ function start(): void {
       if (params.get("freeze") === "1") frozenAt = performance.now();
       if (hoverP) interactions.hoverAt(hoverP[0], hoverP[1]);
       if (clickP) interactions.clickAt(clickP[0], clickP[1]);
+      const pop = params.get("popover");
+      const ids: Record<string, PanelId> = { server: "system", whiteboard: "brain", tv: "spend", cork: "queue", boss: "boss", door: "door" };
+      if (pop && ids[pop]) {
+        interactions.openPanel(ids[pop] as PanelId);
+        const press = params.get("press");
+        if (press) (document.querySelector(`[data-panel-button="${press}"]`) as HTMLElement | null)?.click();
+      }
       if (clickT) {
         const type = clickT === "character" ? lastSnap.chars.find((c) => c.role === "worker")?.role ?? "worker" : clickT;
         interactions.activate(type);

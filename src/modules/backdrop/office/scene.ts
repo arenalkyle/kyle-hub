@@ -2,7 +2,9 @@ import type { BackdropService, Hub, SceneHandle } from "../../../core";
 import { normalizeFps } from "../../../core/domain/fps";
 import { OfficeSim, type OfficeSnapshot } from "../../../core/domain/office";
 import { createOfficeBridge } from "./bridge";
+import { displaysFrom, ledRateFromCpu } from "./displays";
 import { attachInteractions } from "./interact";
+import type { PanelActions } from "./panelView";
 import { CAMERA_VERSION, createOfficeRenderer, type Camera } from "./renderer";
 import { getLightOverride, setLightOverride, ToyState } from "./toys";
 
@@ -66,7 +68,35 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
   const sim = new OfficeSim({ dayKey });
   const sessions = hub.services.get("sessions");
   const attention = hub.services.get("attention");
+  const cc = hub.services.get("ccData");
+  const actions: PanelActions = {
+    data: () => cc?.snapshot() ?? { at: 0 },
+    subscribe: (cb) => cc?.subscribe(cb) ?? (() => undefined),
+    runRetro: () => cc?.runRetro(),
+    openNote: (path) => void hub.app.workspace.openLinkText(path, "", "tab"),
+    openTickets: () => hub.nav.list().find((i) => i.id === "tickets")?.open(),
+    canStartSession: () => hub.services.get("sessions") !== undefined,
+    nextTicket: () => (hub.services.get("launcher") ? hub.services.get("tickets")?.queue()[0]?.id : undefined),
+    startSession: () => {
+      const svc = hub.services.get("sessions");
+      if (!svc) return Promise.resolve({ ok: false as const, message: "The terminal module is off." });
+      try {
+        const info = svc.spawn({ command: "claude" });
+        void svc.focus(info.id);
+        return Promise.resolve({ ok: true as const, message: `Started ${info.title}.` });
+      } catch (e) {
+        return Promise.resolve({ ok: false as const, message: e instanceof Error ? e.message : String(e) });
+      }
+    },
+    launchTicket: async (id) => {
+      const svc = hub.services.get("launcher");
+      if (!svc) return { ok: false, message: "The launcher is off." };
+      const r = await svc.launch(id);
+      return r.ok ? { ok: true, message: `Launched ${id}.` } : { ok: false, message: r.message };
+    },
+  };
   const interactions = attachInteractions({
+    actions,
     canvas,
     renderer,
     layer: el,
@@ -84,6 +114,13 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
     },
     onSettle: saveCamera,
   });
+  // Live displays and server LED speed follow ccData; cheap, only on publish.
+  const applyData = (): void => {
+    const d = cc?.snapshot();
+    renderer.setDisplays(displaysFrom(d));
+    if (d?.system) renderer.setLedRate(ledRateFromCpu(d.system.cpu));
+  };
+  applyData();
   const bridge = createOfficeBridge(sim, (id) => sessions?.get(id));
   const backdrop: BackdropService | undefined = hub.services.get("backdrop");
 
@@ -130,6 +167,7 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
       fps = normalizeFps(e.fps);
     }),
   ];
+  if (cc) offs.push(cc.subscribe(applyData));
   if (sessions) offs.push(sessions.onState((info) => bridge.observe(info)));
   if (backdrop) offs.push(backdrop.onChange(() => renderer.setOptions({ nameTags: opts.nameTags(), brightness: opts.brightness() })));
 

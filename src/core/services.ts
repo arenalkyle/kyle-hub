@@ -167,6 +167,8 @@ export interface RetroService {
 
 import type { BrainService } from "./brain/service";
 export type { BrainService };
+import type { CcDataService } from "./domain/ccData";
+export type { CcDataService };
 
 /** Typed map of cross-module services. A module's service is absent while that module is off. */
 export interface Services {
@@ -183,6 +185,7 @@ export interface Services {
   launcher: LaunchService;
   queuePanel: QueuePanelService;
   backdrop: BackdropService;
+  ccData: CcDataService;
 }
 
 /** A mounted backdrop scene. `dispose` frees its resources and listeners. */

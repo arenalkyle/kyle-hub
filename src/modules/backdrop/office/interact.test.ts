@@ -13,12 +13,13 @@ const ch = (over: Partial<CharacterView>): CharacterView => ({ key: "k", id: "s1
 const snap = (papers = 3): OfficeSnapshot => ({ boss: { pose: "type", papers }, chars: [], matches: [], tick: 0 });
 
 function harness(over: Partial<ClickEffects> = {}) {
-  const log = { focus: [] as string[], match: [] as number[], pop: [] as PopoverSpec[], light: [] as LightMode[] };
+  const log = { focus: [] as string[], match: [] as number[], pop: [] as PopoverSpec[], light: [] as LightMode[], panels: [] as string[] };
   const fx: ClickEffects = {
     toys: new ToyState(), now: 5000, snap: snap(),
     focusSession: (id) => log.focus.push(id),
     startMatch: (t) => (log.match.push(t), true),
     openPopover: (s) => log.pop.push(s),
+    openPanel: (id) => log.panels.push(id),
     dark: false, light: undefined,
     setLight: (m) => log.light.push(m),
     ...over,
@@ -100,9 +101,27 @@ describe("clicks", () => {
     expect(log.pop[0]?.anchor).toEqual({ sx: 20, sy: 20 });
   });
 
+  it("live-data props open their panels", () => {
+    const { fx, log } = harness();
+    for (const t of ["server", "whiteboard", "bookshelf", "tv", "corkBoard", "reception", "bossDesk"]) runClick(prop(t), fx);
+    expect(log.panels).toEqual(["system", "brain", "brain", "spend", "queue", "door", "boss"]);
+  });
+
+  it("the boss character opens the boss panel", () => {
+    const { fx, log } = harness();
+    expect(runClick({ target: { kind: "character", id: "boss", label: "Boss", type: "boss" }, bounds }, fx)).toBe("boss");
+    expect(log.panels).toEqual(["boss"]);
+  });
+
+  it("arcade uses the real sessions-closed count when known", () => {
+    const { fx, log } = harness({ snap: snap(7), closedToday: 1 });
+    runClick(prop("arcade"), fx);
+    expect(log.pop[0]?.lines?.[0]).toBe("1 session closed today");
+  });
+
   it("scenery without a behaviour does nothing", () => {
     const { fx, log } = harness();
-    expect(runClick(prop("server"), fx)).toBe("none");
+    expect(runClick(prop("fridge"), fx)).toBe("none");
     expect(log.pop).toEqual([]);
   });
 });

@@ -31,3 +31,13 @@ The last decision bullet ("decorative, `pointer-events: none`") no longer holds 
 - **Cross-module.** A worker click calls the existing `sessions.focus(id)` through `hub.services.get("sessions")` (interns focus their parent's session); the backdrop still imports only `core`. The sim (`core/domain/office`) stays pure; the only change there is `CharacterView.parentId`.
 - **Light switch.** The wall switch overrides the theme for the office only and wins until Obsidian restarts: it is held in module memory (survives remounts and theme changes), never persisted.
 - The brain scene is unchanged.
+
+## Amendment 2 (2026-12-05, Phase 26.2): live data through a `ccData` core service
+
+The office shows Command Center numbers (system, brain vitals, spend, usage, queue, retro). `backdrop` must not import `command-center`, and the numbers are already refreshed there (reader, sensor sampler, live vault events).
+
+- **Decision.** `core` owns the shapes (`core/domain/ccData.ts`: `CcSnapshot`, `CcDataService { snapshot, subscribe, runRetro }`) and the pure sparkline helpers (`core/domain/spark.ts`, moved out of `command-center/model.ts`, which re-exports `sparklinePath`). `command-center` registers `ccData` (`createCcDataStore`) and its view publishes what it already refreshes: no second poll. A part is absent while its module is off; `snapshot()` is always safe to call. Backdrop reads it through `hub.services.get("ccData")` and degrades to "off or no data yet" popovers and blank displays when it is missing.
+- **What it carries.** System with 60-sample histories (CPU, RAM, GPU), brain vitals, spend (today/7d/30d and the 30-day series), per-account usage rows, queue counts, retro status (last retro, sessions since, `lastNote`, run state), and sessions closed today (counted from `session:ended`, reset per local day). `runRetro()` calls the view's retro action, so the HUD chip, the Retro card and the boss popover share one run state.
+- **Lifetime.** Data exists while the Command Center view is open, which is also the only time the office is mounted. Nothing publishes when it is closed.
+- **Actions stay in the scene.** The Tickets view opens through `hub.nav`, a retro note through the workspace, and a new session through the `sessions` service (the `launcher` service only starts tickets, so "Launch <queue head>" uses it); each behind a confirm step in the popover.
+- Rejected: a second sampler or log reader inside backdrop (double polling, a module boundary leak); importing command-center types into backdrop (breaks the ESLint rule).

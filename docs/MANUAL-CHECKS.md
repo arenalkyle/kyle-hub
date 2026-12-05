@@ -389,3 +389,43 @@ Setup: Linux Obsidian installed in WSL2 and launched through WSLg (`DISPLAY=:0`)
 - [ ] Cards stay clickable over the office; dragging empty space pans the room, the wheel zooms, double-click resets the view, and the view is remembered after closing the Command Center.
 - [ ] The room (32x20, 15 desks in three rows) overfills the view at the default zoom; desks show monitor, keyboard, mug and a plant, papers or lamp.
 - [ ] Settings "Office brightness" changes the evening light live (dark theme); 0 is dim, 100 has no tint.
+
+## Office v2 (phases 22–26)
+
+Phase 22.1 (HUD) and 22.2 (retro)
+
+- [ ] Office backdrop: no cards, only the top-left HUD strip (Triage, Running, Needs you, Queue, Spend, Retro); the chips open Tickets, Terminal, the next needs-attention session (cycles on repeat clicks), the queue and the spend detail.
+- [ ] Brain backdrop: the cards are back (minus Recent runs and Open proposals); switching backdrops never leaves both visible.
+- [ ] Retro chip: shows "Retro N new" (accent past the nudge), then running, done, error; a second click while running does nothing.
+- [ ] A retro run writes `<Brain folder>/retros/YYYY-MM-DD-HHmm.md` with Summary, Repeat offenders, Cost outliers, Suggestions, Noise; a ticket is filed only when a concrete Proposed rule was drafted, and a repeated error updates the open ticket ("Seen again") instead of filing another.
+- [ ] A retro with no new runs says "No new runs since <date>" and writes no note.
+
+Lounge and ping-pong (25.x)
+
+- [ ] An idle session (about 30 s) walks to a sofa or bean bag and sits facing the TV; on work or needs-input it walks back to its desk and the "!" shows wherever it is.
+- [ ] Every few minutes two idle characters play ping-pong for 20–40 s; the ball rally is drawn; a new working event ends the match early.
+- [ ] Coffee, vending and fridge trips happen while idle; nobody walks behind the boss desk.
+
+Interactivity (26.1)
+
+- [ ] Clicking a worker or intern focuses the right terminal tile, also when the terminal view is closed or in another pane.
+- [ ] Panning works and no click fires after a drag.
+- [ ] HUD chips and cards stay clickable above the canvas; popovers are not unexpectedly covered.
+- [ ] A popover follows pan and zoom, clamps at the view edges, and closes on Escape, an outside click or a far pan.
+- [ ] Hover cursor and outline use the theme accent.
+- [ ] The light switch overrides the dark/light theme, survives a backdrop switch and a theme change, and resets on restart.
+- [ ] Plant rustle, desk lamp glow in the evening, CRT static toggle, snack and coffee animations, arcade score popover.
+- [ ] Ping-pong table click starts a match with idle workers, or with visitors when none are idle; a busy table says so.
+- [ ] The tooltip shows the ticket for a session that needs attention.
+- [ ] Desk lamps are often hidden behind the next pod's monitors: look for them in the room (known art follow-up).
+
+Live data (26.2)
+
+- [ ] Server closet click opens System (CPU, RAM, GPU with sparklines) and keeps updating about every 2 s while open; the rack LEDs blink faster under CPU load (try a build).
+- [ ] Whiteboard and bookshelf open Brain vitals; the whiteboard shows the brain score in pixel digits over a health bar that turns amber below 80 and red below 50.
+- [ ] Wall TVs draw the 30-day spend chart (today in amber) and open Spend today/7 d/30 d plus per-account usage.
+- [ ] Cork board notes show Triage, Queue and Needs-you counts (red when needs-you > 0); a click opens the counts and "Open Tickets" opens the Tickets view.
+- [ ] Boss (or his desk): last retro age, sessions since, papers today; "Run retro" shows running, then done or error ("Run again"/"Retry retro"); "Open latest retro note" opens the note in Obsidian; the HUD chip shows the same state.
+- [ ] Reception: "New Claude session" asks "Really start...?" and only starts after "Yes, go" (Cancel backs out); the new session appears in the terminal and as a walking-in worker. With a queue, "Launch <ticket>" asks the same way.
+- [ ] Arcade shows sessions closed today (resets on a new day); vending and coffee quips sometimes mention today's spend.
+- [ ] With a module off (for example no terminal), the matching popover says it is off instead of failing.

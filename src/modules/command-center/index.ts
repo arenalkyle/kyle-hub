@@ -6,6 +6,7 @@ import { scopeLogs } from "../../core/logs/scoped";
 import { vaultProfileOf } from "../../core/profile";
 import type { CommandCenterReader } from "./model";
 import { planBrainLeafMigration } from "../../core/domain/brainMenu";
+import { createCcDataStore } from "./ccData";
 import { COMMAND_CENTER_VIEW_TYPE, CommandCenterView, LEGACY_BRAIN_VIEW_TYPE } from "./view";
 
 /** Services are looked up on every refresh: a module that is off shows as disabled. */
@@ -41,7 +42,12 @@ export const commandCenterModule: HubModule = {
     const focusTicket = async (ticketId: string): Promise<void> => {
       await hub.services.get("attention")?.focus(ticketId);
     };
-    ctx.registerView(COMMAND_CENTER_VIEW_TYPE, (leaf) => new CommandCenterView(leaf, hub, () => readerFrom(hub.services, () => vaultProfileOf(hub.settings.module("core"))), focusTicket));
+    // ccData (ADR-0015 amendment 2): the view publishes what it already refreshes; other modules read snapshots.
+    const store = createCcDataStore();
+    hub.services.register("ccData", store);
+    ctx.register(() => hub.services.unregister("ccData"));
+    ctx.register(hub.events.on("session:ended", () => store.sessionEnded()));
+    ctx.registerView(COMMAND_CENTER_VIEW_TYPE, (leaf) => new CommandCenterView(leaf, hub, () => readerFrom(hub.services, () => vaultProfileOf(hub.settings.module("core"))), focusTicket, store));
     const open = (): void => void openCommandCenter(hub);
     ctx.addRibbonIcon("layout-dashboard", "Open command center", open);
     ctx.addNavItem({ id: "command-center", label: "Command Center", icon: "layout-dashboard", viewType: COMMAND_CENTER_VIEW_TYPE, order: 0, open });
