@@ -1,7 +1,7 @@
 import { Setting } from "obsidian";
 import type { BackdropScene, HubModule, ModuleSettingsDef } from "../../core";
 import { createBackdropRegistry } from "./registry";
-import { mountOfficePlaceholder } from "./office/placeholder";
+import { mountOffice } from "./office/scene";
 
 /** `scene` is the selected backdrop (ADR-0015); `office.nameTags` shows session names over the characters. */
 export const backdropSettings: ModuleSettingsDef = {
@@ -25,7 +25,12 @@ export const backdropModule: HubModule = {
         available: () => hub.services.get("brainView") !== undefined,
         mount: (el) => hub.services.get("brainView")?.mount(el) ?? { dispose: () => undefined },
       },
-      { id: "office", label: "Office", available: () => true, mount: (el) => mountOfficePlaceholder(el) },
+      {
+        id: "office",
+        label: "Office",
+        available: () => true,
+        mount: (el) => mountOffice(el, hub, { nameTags: () => data().office?.nameTags !== false }),
+      },
     ];
     const service = createBackdropRegistry({
       all: scenes,

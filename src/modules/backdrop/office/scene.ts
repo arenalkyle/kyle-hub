@@ -1,0 +1,109 @@
+import type { BackdropService, Hub, SceneHandle } from "../../../core";
+import { normalizeFps } from "../../../core/domain/fps";
+import { OfficeSim } from "../../../core/domain/office";
+import { createOfficeBridge } from "./bridge";
+import { createOfficeRenderer } from "./renderer";
+
+export interface OfficeMountOptions {
+  /** Read live: the backdrop's `office.nameTags` setting. */
+  nameTags(): boolean;
+}
+
+/** Wall-clock local day key for the paper reset (the sim's own clock is monotonic). */
+const dayKey = (): string => {
+  const d = new Date();
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+
+const isDark = (): boolean => document.body.classList.contains("theme-dark");
+
+/** Canvas, frame loop and subscriptions; the event-to-sim mapping lives in bridge.ts. */
+export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions): SceneHandle {
+  const canvas = el.createEl("canvas", { cls: "kh-backdrop-office" });
+  const renderer = createOfficeRenderer(canvas, { nameTags: opts.nameTags(), dark: isDark() });
+  const sim = new OfficeSim({ dayKey });
+  const sessions = hub.services.get("sessions");
+  const bridge = createOfficeBridge(sim, (id) => sessions?.get(id));
+  const backdrop: BackdropService | undefined = hub.services.get("backdrop");
+
+  let fps = normalizeFps(hub.settings.module("commandCenter").fps);
+  let raf = 0;
+  let last = 0;
+  let inView = true;
+  let sized = true;
+  let disposed = false;
+
+  const frame = (now: number): void => {
+    raf = 0;
+    if (disposed) return;
+    // The -2 ms slack keeps a 30 fps target from skipping every other 60 Hz frame on float rounding.
+    if (now - last >= 1000 / fps - 2) {
+      last = now;
+      sim.tick(now);
+      renderer.draw(sim.snapshot(), now);
+    }
+    raf = requestAnimationFrame(frame);
+  };
+  const sync = (): void => {
+    const want = !disposed && !document.hidden && inView && sized;
+    if (want && raf === 0) raf = requestAnimationFrame(frame);
+    if (!want && raf !== 0) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
+  };
+
+  bridge.seed(sessions?.list() ?? []);
+
+  const offs: (() => void)[] = [
+    hub.events.on("agent:context-started", (e) => bridge.contextStarted(e.sessionId, e.source)),
+    hub.events.on("agent:context-ended", (e) => bridge.contextEnded(e.sessionId)),
+    hub.events.on("session:ended", (e) => bridge.contextEnded(e.sessionId)),
+    hub.events.on("session:started", (e) => bridge.observe(sessions?.get(e.sessionId))),
+    hub.events.on("subagent:started", (e) => bridge.subagentStarted(e.sessionId, e.agentId, e.agentType)),
+    hub.events.on("subagent:ended", (e) => bridge.subagentEnded(e.agentId)),
+    hub.events.on("brain:access", (e) => bridge.access(e.sessionId, e.kind)),
+    hub.events.on("display:fps-changed", (e) => {
+      fps = normalizeFps(e.fps);
+    }),
+  ];
+  if (sessions) offs.push(sessions.onState((info) => bridge.observe(info)));
+  if (backdrop) offs.push(backdrop.onChange(() => renderer.setOptions({ nameTags: opts.nameTags() })));
+
+  const theme = new MutationObserver(() => renderer.setOptions({ dark: isDark() }));
+  theme.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+
+  const io = new IntersectionObserver((entries) => {
+    inView = entries.some((en) => en.isIntersecting);
+    sync();
+  });
+  io.observe(el);
+
+  const ro = new ResizeObserver(() => {
+    const w = el.clientWidth;
+    const h = el.clientHeight;
+    sized = w > 0 && h > 0;
+    if (sized) {
+      const dpr = window.devicePixelRatio || 1;
+      renderer.resize(w * dpr, h * dpr);
+    }
+    sync();
+  });
+  ro.observe(el);
+
+  document.addEventListener("visibilitychange", sync);
+  sync();
+
+  return {
+    dispose(): void {
+      disposed = true;
+      sync();
+      document.removeEventListener("visibilitychange", sync);
+      ro.disconnect();
+      io.disconnect();
+      theme.disconnect();
+      for (const off of offs) off();
+      canvas.remove();
+    },
+  };
+}

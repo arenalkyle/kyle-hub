@@ -369,3 +369,19 @@ Setup: Linux Obsidian installed in WSL2 and launched through WSLg (`DISPLAY=:0`)
 - [ ] Sessions list their folder, ticket, time span, cost, commits and changed files; ticket activity matches the tickets' feeds.
 - [ ] `.kyle-hub/briefs/<date>.md` exists and does not show in the file explorer; "Rebuild morning brief" refreshes it.
 - [ ] No popup on Saturday or Sunday.
+
+## Office backdrop (LOCK-87, phases 20–21)
+
+- [ ] Command Center backdrop dropdown (settings) switches Brain to Office without a reload.
+- [ ] "Command center: cycle backdrop" switches Office to Brain and back.
+- [ ] A new Claude session walks in, sits at a desk and shows its name tag.
+- [ ] `/clear` in a session delivers a paper to the boss and a new worker arrives.
+- [ ] Closing a Claude pane delivers its paper and the worker leaves.
+- [ ] A sub-agent appears as an intern, hands over to its parent worker and leaves.
+- [ ] A session at needs input shows "!" over its worker; it clears when the session goes back to work.
+- [ ] Read and search tool calls send the worker to the bookshelf or filing; writes do not.
+- [ ] Dark mode shows the evening lighting; light mode does not.
+- [ ] The name-tag toggle hides and shows tags without resetting the room (workers stay seated).
+- [ ] The boss's paper stack resets on the next day.
+- [ ] The FPS setting (Command Center) changes the animation rate; hidden tabs and minimised Obsidian stop the loop.
+- [ ] The office captures no clicks: clicking the cards and the room behind them still works.

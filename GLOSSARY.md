@@ -138,6 +138,32 @@ _Avoid_: merge, install, implement
 A signature from an applied proposal appearing again after the apply date.
 _Avoid_: regression, relapse
 
+## Backdrop and Office
+
+**Backdrop**:
+The scene behind the Command Center cards, chosen in settings or with the "Command center: cycle backdrop" command.
+_Avoid_: background, wallpaper
+
+**Scene**:
+One selectable backdrop (Brain or Office) registered with the backdrop service.
+_Avoid_: view, page, mode
+
+**Office**:
+The isometric pixel-art backdrop scene: one worker per live Claude session, an intern per sub-agent, and a boss at a desk.
+_Avoid_: room, office scene, dashboard
+
+**Worker**:
+The Office character for one top-level Claude session; it walks in, sits at a desk, and leaves when the session ends.
+_Avoid_: agent, bot, avatar
+
+**Intern**:
+The Office character for one sub-agent; it hands its work to the parent worker and leaves.
+_Avoid_: sub-agent character, helper
+
+**Context**:
+One Claude conversation context as the Office sees it; `/clear` starts a new context and so a new worker.
+_Avoid_: conversation, chat, session (for the Office character)
+
 ## Brain
 
 **Brain**:

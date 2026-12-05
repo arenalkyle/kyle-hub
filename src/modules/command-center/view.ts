@@ -71,6 +71,8 @@ export class CommandCenterView extends ItemView {
   private brainHandle: BrainHandle | undefined;
   /** The mounted backdrop scene (the brain handle when it is the brain); disposed on remount and close. */
   private sceneHandle: SceneHandle | undefined;
+  /** Id of the mounted backdrop scene; a change of selection, not of options, is what remounts it. */
+  private mountedSceneId: string | undefined;
   private backdropOff: (() => void) | undefined;
   /** Brain Vitals menu; lives on the view root so the card repaints don't close it. */
   private menu: BrainPopover | undefined;
@@ -134,6 +136,7 @@ export class CommandCenterView extends ItemView {
     this.backdropOff = undefined;
     this.sceneHandle?.dispose();
     this.sceneHandle = undefined;
+    this.mountedSceneId = undefined;
     this.brainHandle = undefined;
     this.brainHost?.remove();
     this.brainHost = undefined;
@@ -253,7 +256,9 @@ export class CommandCenterView extends ItemView {
     const backdrop = this.hub.services.get("backdrop");
     if (backdrop) {
       this.mountScene(backdrop, host);
-      this.backdropOff = backdrop.onChange(() => this.remountScene(backdrop, host));
+      this.backdropOff = backdrop.onChange(() => {
+        if (backdrop.selected() !== this.mountedSceneId) this.remountScene(backdrop, host);
+      });
       return;
     }
     const svc = this.hub.services.get("brainView");
@@ -268,12 +273,14 @@ export class CommandCenterView extends ItemView {
     if (!scene) return;
     const handle = scene.mount(host);
     this.sceneHandle = handle;
+    this.mountedSceneId = scene.id;
     this.brainHandle = scene.id === "brain" && isBrainHandle(handle) ? handle : undefined;
   }
 
   private remountScene(backdrop: BackdropService, host: HTMLElement): void {
     this.sceneHandle?.dispose();
     this.sceneHandle = undefined;
+    this.mountedSceneId = undefined;
     this.brainHandle = undefined;
     host.empty();
     this.mountScene(backdrop, host);
