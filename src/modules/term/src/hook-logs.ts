@@ -9,10 +9,36 @@ export interface HookLogOptions {
   emitAccess?: (e: BrainAccessEvent) => void;
   /** Publishes `subagent:started` / `subagent:ended`. */
   emitSubagent?: (e: { kind: "started" | "ended"; sessionId: string; agentId: string; agentType?: string }) => void;
+  /** Publishes `agent:context-started` / `agent:context-ended` / `agent:turn-finished` for top-level sessions. */
+  emitAgentContext?: (e: AgentContextSignal) => void;
   now?: () => Date;
 }
 
+/** A top-level Claude context or turn lifecycle signal, derived from one hook event. */
+export type AgentContextSignal =
+  | { kind: "started"; sessionId: string; claudeSessionId?: string; source?: string }
+  | { kind: "ended"; sessionId: string; claudeSessionId?: string; reason?: string }
+  | { kind: "turn-finished"; sessionId: string; claudeSessionId?: string };
+
 const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v !== "" ? v : undefined);
+
+/** Maps a hook to a context signal; null for sub-agent payloads, `SessionStart` with `compact`, and other hooks. */
+export function agentContextFromHook(event: string, payload: Record<string, unknown>, sessionId: string): AgentContextSignal | null {
+  if (nonEmpty(payload.agent_id)) return null;
+  const claudeSessionId = nonEmpty(payload.session_id);
+  const ids = { sessionId, ...(claudeSessionId ? { claudeSessionId } : {}) };
+  if (event === "SessionStart") {
+    const source = nonEmpty(payload.source);
+    if (source === "compact") return null;
+    return { kind: "started", ...ids, ...(source ? { source } : {}) };
+  }
+  if (event === "SessionEnd") {
+    const reason = nonEmpty(payload.reason);
+    return { kind: "ended", ...ids, ...(reason ? { reason } : {}) };
+  }
+  if (event === "Stop") return { kind: "turn-finished", ...ids };
+  return null;
+}
 
 /**
  * Forwards one hook event to the core LogService spool and, for vault reads/writes/searches, to the
@@ -34,6 +60,8 @@ export function forwardHookToLogs(services: Pick<ServiceRegistry, "get">, m: Hoo
     if (agentId && (m.event === "SubagentStart" || m.event === "SubagentStop")) {
       opts.emitSubagent?.({ kind: m.event === "SubagentStart" ? "started" : "ended", sessionId: m.session, agentId, ...(agentType ? { agentType } : {}) });
     }
+    const context = agentContextFromHook(m.event, m.payload, m.session);
+    if (context && opts.emitAgentContext) opts.emitAgentContext(context);
     if (access && opts.emitAccess) {
       const { kind, path, pattern, hits } = access;
       opts.emitAccess({

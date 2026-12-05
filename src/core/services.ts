@@ -176,6 +176,32 @@ export interface Services {
   usage: UsageService;
   launcher: LaunchService;
   queuePanel: QueuePanelService;
+  backdrop: BackdropService;
+}
+
+/** A mounted backdrop scene. `dispose` frees its resources and listeners. */
+export interface SceneHandle {
+  dispose(): void;
+}
+
+/** One Command Center backdrop (ADR-0015). `available()` is re-checked on every call. */
+export interface BackdropScene {
+  id: string;
+  label: string;
+  available(): boolean;
+  mount(el: HTMLElement): SceneHandle;
+}
+
+/** Published by the backdrop module: the registry of Command Center backdrops and the selected one. */
+export interface BackdropService {
+  /** Available scenes only. */
+  scenes(): BackdropScene[];
+  /** Falls back to the first available scene. */
+  selected(): string;
+  select(id: string): Promise<void>;
+  cycle(): Promise<void>;
+  /** Fires after the selection changes; returns an unsubscribe function. */
+  onChange(cb: () => void): () => void;
 }
 
 /** A mounted 3D brain. `dispose` frees the WebGL context and every listener. */
@@ -187,7 +213,7 @@ export interface BrainFolderChoice {
   notes: number;
 }
 
-export interface BrainHandle {
+export interface BrainHandle extends SceneHandle {
   /** Emphasises the node for a vault-relative note path for a few seconds (no-op when unknown). */
   highlight(path: string): void;
   /** Dims everything outside `folder` and flies to it; null shows the whole vault. */
@@ -195,7 +221,6 @@ export interface BrainHandle {
   /** Folder focus target: the folder currently focused, or null for the whole vault. */
   focused(): string | null;
   folderChoices(): BrainFolderChoice[];
-  dispose(): void;
 }
 
 /** Published by the brain module: mounts the 3D brain into an element (Command Center backdrop). */

@@ -39,6 +39,12 @@ export interface HubEvents {
   /** A sub-agent started or stopped (`sessionId` is the parent terminal session, `agentId` matches the sub-agent id of `brain:access`). */
   "subagent:started": { sessionId: string; agentId: string; agentType?: string };
   "subagent:ended": { sessionId: string; agentId: string };
+  /** A top-level Claude context started (hook `SessionStart`; `source` = startup/resume/clear). Never emitted for `compact`. */
+  "agent:context-started": { sessionId: string; claudeSessionId?: string; source?: string };
+  /** A top-level Claude context ended (hook `SessionEnd`). */
+  "agent:context-ended": { sessionId: string; claudeSessionId?: string; reason?: string };
+  /** A top-level Claude turn finished (hook `Stop`). */
+  "agent:turn-finished": { sessionId: string; claudeSessionId?: string };
   "brain:health-changed": { scope: "repo" | "vault"; key: string; score: number; previous?: number };
   /** The user opened a vault note (`t` ISO, vault-relative `path`); emitted with the human spool record (LOCK-66). */
   "brain:human-open": { t: string; path: string };

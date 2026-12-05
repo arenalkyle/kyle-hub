@@ -1,5 +1,5 @@
 import { ItemView, Notice, type WorkspaceLeaf } from "obsidian";
-import type { BrainAccessEvent, BrainHandle, Hub, RetroStatus } from "../../core";
+import type { BackdropService, BrainAccessEvent, BrainHandle, Hub, RetroStatus, SceneHandle } from "../../core";
 import type { BrainInventory } from "../../core/brain/inventory";
 import { DEFAULT_GAPS_CUTOFF, noteName, worstFirst } from "../../core/domain/gapsRank";
 import { METRICS, SensorSampler, sparkPoints } from "./sensors";
@@ -33,6 +33,11 @@ export const LEGACY_BRAIN_VIEW_TYPE = "kh-brain-view";
 const REFRESH_MS = 60_000;
 const SENSOR_HISTORY = 90;
 
+/** A scene handle from the brain scene is a BrainHandle (the brain adapter returns the 3D brain handle). */
+function isBrainHandle(h: SceneHandle): h is BrainHandle {
+  return typeof (h as Partial<BrainHandle>).focusFolder === "function";
+}
+
 const BUS_EVENTS = [
   "ticket:created",
   "ticket:status-changed",
@@ -64,6 +69,9 @@ export class CommandCenterView extends ItemView {
   /** Scrolling layer above the brain backdrop; repainted on every refresh (the backdrop is not). */
   private scroller: HTMLElement | undefined;
   private brainHandle: BrainHandle | undefined;
+  /** The mounted backdrop scene (the brain handle when it is the brain); disposed on remount and close. */
+  private sceneHandle: SceneHandle | undefined;
+  private backdropOff: (() => void) | undefined;
   /** Brain Vitals menu; lives on the view root so the card repaints don't close it. */
   private menu: BrainPopover | undefined;
   private sensors = new SensorSampler(SENSOR_HISTORY, () => this.paintSystem());
@@ -122,7 +130,10 @@ export class CommandCenterView extends ItemView {
     this.isOpen = false;
     this.menu?.dispose();
     this.menu = undefined;
-    this.brainHandle?.dispose();
+    this.backdropOff?.();
+    this.backdropOff = undefined;
+    this.sceneHandle?.dispose();
+    this.sceneHandle = undefined;
     this.brainHandle = undefined;
     this.brainHost?.remove();
     this.brainHost = undefined;
@@ -238,10 +249,35 @@ export class CommandCenterView extends ItemView {
   private mountBrainBackdrop(): void {
     const host = (this.brainHost ??= this.contentEl.createDiv());
     host.className = "kh-brain-host kh-brain-host-backdrop";
-    if (this.brainHandle) return;
+    if (this.sceneHandle) return;
+    const backdrop = this.hub.services.get("backdrop");
+    if (backdrop) {
+      this.mountScene(backdrop, host);
+      this.backdropOff = backdrop.onChange(() => this.remountScene(backdrop, host));
+      return;
+    }
     const svc = this.hub.services.get("brainView");
     // Brain module off: the backdrop stays a plain flat surface.
-    if (svc) this.brainHandle = svc.mount(host);
+    if (svc) this.brainHandle = this.sceneHandle = svc.mount(host);
+  }
+
+  /** Mounts the selected backdrop scene; the brain controls only act while the brain itself is mounted. */
+  private mountScene(backdrop: BackdropService, host: HTMLElement): void {
+    const id = backdrop.selected();
+    const scene = backdrop.scenes().find((s) => s.id === id);
+    if (!scene) return;
+    const handle = scene.mount(host);
+    this.sceneHandle = handle;
+    this.brainHandle = scene.id === "brain" && isBrainHandle(handle) ? handle : undefined;
+  }
+
+  private remountScene(backdrop: BackdropService, host: HTMLElement): void {
+    this.sceneHandle?.dispose();
+    this.sceneHandle = undefined;
+    this.brainHandle = undefined;
+    host.empty();
+    this.mountScene(backdrop, host);
+    this.paintBrain();
   }
 
   private onAccess(e: BrainAccessEvent): void {
@@ -263,7 +299,7 @@ export class CommandCenterView extends ItemView {
     head.createEl("h4", { text: "Brain Vitals" });
     const { bt, inv } = this.brainState;
     const enabled = !!bt && bt.state !== "disabled";
-    if (enabled) {
+    if (enabled && this.brainHandle) {
       const icon = brainIconButton(head);
       icon.addEventListener("click", () => this.menu?.toggle(icon));
       this.menu?.setAnchor(icon);

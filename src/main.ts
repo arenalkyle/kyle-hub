@@ -26,8 +26,9 @@ import { brainModule, brainSettings } from "./modules/brain";
 import { commandCenterModule, commandCenterSettings } from "./modules/command-center";
 import { usageModule, usageSettings } from "./modules/usage";
 import { briefModule, briefSettings } from "./modules/brief";
+import { backdropModule, backdropSettings } from "./modules/backdrop";
 
-const MODULES: HubModule[] = [ticketsModule, termModule, brainModule, commandCenterModule, usageModule, briefModule];
+const MODULES: HubModule[] = [ticketsModule, termModule, brainModule, backdropModule, commandCenterModule, usageModule, briefModule];
 const MODULE_LABELS: Record<ModuleId, string> = {
   core: "Core (always on)",
   tickets: "Tickets",
@@ -36,6 +37,7 @@ const MODULE_LABELS: Record<ModuleId, string> = {
   commandCenter: "Command Center",
   usage: "Usage tracker",
   brief: "Morning brief",
+  backdrop: "Command Center backdrop",
 };
 
 export default class KyleHubPlugin extends Plugin {
@@ -53,6 +55,7 @@ export default class KyleHubPlugin extends Plugin {
     parts.settings.register(brainSettings);
     parts.settings.register(usageSettings);
     parts.settings.register(commandCenterSettings);
+    parts.settings.register(backdropSettings);
     parts.settings.register(briefSettings);
     parts.settings.load(await this.loadData());
     this.hub = { app: this.app, ...parts, save: () => this.saveData(parts.settings.all) };

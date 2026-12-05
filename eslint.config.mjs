@@ -2,7 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
 
-const OTHER = ["tickets", "term", "brain", "commandCenter", "command-center", "brief"];
+const OTHER = ["tickets", "term", "brain", "commandCenter", "command-center", "brief", "backdrop"];
 
 /** Modules may import only core: forbid reaching into any other module folder. */
 const crossModule = (self) => ({

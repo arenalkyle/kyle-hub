@@ -657,6 +657,7 @@
    pointer through everywhere else, so empty space orbits, hovers and clicks the brain. */
 .workspace-leaf-content .view-content.kh-command-center { position: relative; padding: 0; overflow: hidden; }
 .kh-brain-host.kh-brain-host-backdrop { position: absolute; inset: 0; z-index: 0; }
+.kh-backdrop-placeholder { display: flex; align-items: center; justify-content: center; height: 100%; color: var(--text-faint); }
 .kh-command-center-scroll { position: absolute; inset: 0; z-index: 1; overflow-y: auto; padding: 16px 24px; pointer-events: none; container-type: inline-size; }
 .kh-command-center-scroll .kh-command-center-card,
 .kh-command-center-scroll .kh-command-center-tile { pointer-events: auto; background: color-mix(in srgb, var(--background-secondary) 72%, transparent); backdrop-filter: blur(4px); }

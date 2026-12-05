@@ -9,7 +9,7 @@ import { HookDiffModal } from "./hook-diff-modal";
 import { createSessionService, wireSessionEvents } from "./service";
 import { HookServer } from "./hook-server";
 import { adaptRestored, chooseProfileId, isWslUncPath, wslAdapterAddress, wslProfile } from "./wsl";
-import { forwardHookToLogs } from "./hook-logs";
+import { forwardHookToLogs, type AgentContextSignal } from "./hook-logs";
 import xtermCss from "@xterm/xterm/css/xterm.css";
 import { PtyManager } from "./pty-manager";
 import { resolveNode } from "./node-path";
@@ -91,6 +91,14 @@ export default class TermHost {
     this.profiles = [...(custom ? [custom] : []), ...(wsl ? [wsl] : []), ...this.detected];
   }
 
+  /** Publishes the context lifecycle events (backdrop scenes, ADR-0015); optional fields are omitted when absent. */
+  private emitAgentContext(e: AgentContextSignal): void {
+    const ids = { sessionId: e.sessionId, ...(e.claudeSessionId ? { claudeSessionId: e.claudeSessionId } : {}) };
+    if (e.kind === "started") this.hub.events.emit("agent:context-started", { ...ids, ...(e.source ? { source: e.source } : {}) });
+    else if (e.kind === "ended") this.hub.events.emit("agent:context-ended", { ...ids, ...(e.reason ? { reason: e.reason } : {}) });
+    else this.hub.events.emit("agent:turn-finished", ids);
+  }
+
   /** Registers everything with the module context; `stop()` undoes what the context does not. */
   async start(): Promise<SessionService> {
     this.refreshProfiles();
@@ -100,7 +108,8 @@ export default class TermHost {
       this.sessions?.handleHook(m.session, m.event, m.payload);
       this.watcher?.onHook(m.session, m.event, m.payload, m.env);
       forwardHookToLogs(this.hub.services, m, { vaultRoot: this.vaultRoot(), emitAccess: (e) => this.hub.events.emit("brain:access", e),
-        emitSubagent: (e) => (e.kind === "started" ? this.hub.events.emit("subagent:started", { sessionId: e.sessionId, agentId: e.agentId, ...(e.agentType ? { agentType: e.agentType } : {}) }) : this.hub.events.emit("subagent:ended", { sessionId: e.sessionId, agentId: e.agentId })) });
+        emitSubagent: (e) => (e.kind === "started" ? this.hub.events.emit("subagent:started", { sessionId: e.sessionId, agentId: e.agentId, ...(e.agentType ? { agentType: e.agentType } : {}) }) : this.hub.events.emit("subagent:ended", { sessionId: e.sessionId, agentId: e.agentId })),
+        emitAgentContext: (e) => this.emitAgentContext(e) });
     });
     try {
       await server.start();

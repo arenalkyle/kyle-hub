@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { ServiceRegistry, type BrainAccessEvent } from "../../../core";
 import { FileLogService } from "../../../core/logs/service";
-import { forwardHookToLogs } from "../src/hook-logs";
+import { agentContextFromHook, forwardHookToLogs } from "../src/hook-logs";
 import type { HookMessage } from "../src/hook-server";
 
 let root: string;
@@ -99,5 +99,30 @@ describe("forwardHookToLogs access capture", () => {
     forwardHookToLogs(services, { session: "term-1", event: "SubagentStart", payload: { cwd: vault(), agent_id: "ag-9", agent_type: "Explore" } }, opts);
     expect(events[0]).toMatchObject({ sessionId: "ag-9", parentSessionId: "term-1", agentType: "Explore" });
     for (const r of spool()) expect(r).toMatchObject({ sessionId: "ag-9", parentSessionId: "term-1", agentType: "Explore" });
+  });
+});
+
+describe("agentContextFromHook", () => {
+  it("maps top-level SessionStart, SessionEnd and Stop to context signals", () => {
+    expect(agentContextFromHook("SessionStart", { session_id: "c-1", source: "clear" }, "t-1")).toEqual({ kind: "started", sessionId: "t-1", claudeSessionId: "c-1", source: "clear" });
+    expect(agentContextFromHook("SessionStart", { session_id: "c-1" }, "t-1")).toEqual({ kind: "started", sessionId: "t-1", claudeSessionId: "c-1" });
+    expect(agentContextFromHook("SessionEnd", { session_id: "c-1", reason: "logout" }, "t-1")).toEqual({ kind: "ended", sessionId: "t-1", claudeSessionId: "c-1", reason: "logout" });
+    expect(agentContextFromHook("SessionEnd", {}, "t-1")).toEqual({ kind: "ended", sessionId: "t-1" });
+    expect(agentContextFromHook("Stop", { session_id: "c-1" }, "t-1")).toEqual({ kind: "turn-finished", sessionId: "t-1", claudeSessionId: "c-1" });
+  });
+
+  it("skips compact starts, sub-agent payloads and unrelated hooks", () => {
+    expect(agentContextFromHook("SessionStart", { session_id: "c-1", source: "compact" }, "t-1")).toBeNull();
+    expect(agentContextFromHook("Stop", { session_id: "c-1", agent_id: "ag-1" }, "t-1")).toBeNull();
+    expect(agentContextFromHook("SessionEnd", { agent_id: "ag-1" }, "t-1")).toBeNull();
+    expect(agentContextFromHook("PostToolUse", { session_id: "c-1" }, "t-1")).toBeNull();
+  });
+
+  it("forwards signals through forwardHookToLogs only for top-level sessions", () => {
+    const seen: unknown[] = [];
+    const emitAgentContext = (e: unknown): void => void seen.push(e);
+    forwardHookToLogs(new ServiceRegistry(), { session: "t-1", event: "Stop", payload: { session_id: "c-1" } }, { emitAgentContext });
+    forwardHookToLogs(new ServiceRegistry(), { session: "t-1", event: "Stop", payload: { session_id: "c-1", agent_id: "ag-1" } }, { emitAgentContext });
+    expect(seen).toEqual([{ kind: "turn-finished", sessionId: "t-1", claudeSessionId: "c-1" }]);
   });
 });
