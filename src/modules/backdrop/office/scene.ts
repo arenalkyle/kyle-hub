@@ -27,6 +27,8 @@ export interface OfficeHandle extends SceneHandle {
 
 /** The camera is per machine, not synced with the vault. */
 const CAMERA_KEY = "kyle-hub:office-camera";
+/** Non-session visitors who use the lounge, games and kitchenette on their own. */
+const AMBIENT_VISITORS = 10;
 function loadCamera(): Partial<Camera> {
   try {
     const raw: unknown = JSON.parse(window.localStorage.getItem(CAMERA_KEY) ?? "null");
@@ -65,7 +67,8 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
     light: getLightOverride(),
   }, toys);
   renderer.setCamera(loadCamera());
-  const sim = new OfficeSim({ dayKey });
+  // a standing crowd keeps the lounge, games and kitchenette busy with no sessions running
+  const sim = new OfficeSim({ dayKey, ambient: AMBIENT_VISITORS });
   const sessions = hub.services.get("sessions");
   const attention = hub.services.get("attention");
   const cc = hub.services.get("ccData");

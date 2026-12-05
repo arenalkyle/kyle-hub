@@ -8,7 +8,7 @@ export type Role = "worker" | "intern";
 export type Activity = "working" | "idle" | "needs-input";
 export type CharPose = "walk" | "sit-type" | "sit-idle" | "stand" | "hand-over" | "play" | "drink";
 export type BossPose = "type" | "receive";
-export type Phase = "arriving" | "toSeat" | "seated" | "trip" | "toLounge" | "lounging" | "delivering" | "leaving" | "toMatch" | "playing";
+export type Phase = "arriving" | "toSeat" | "seated" | "trip" | "toLounge" | "lounging" | "delivering" | "leaving" | "toMatch" | "playing" | "ambient";
 export type SeatKind = "desk" | "stool" | "standing" | "overflow";
 export interface SeatRef {
   kind: SeatKind;
@@ -76,6 +76,11 @@ export interface OfficeOptions {
   dayKey?: (nowMs: number) => string;
   /** Room to simulate; defaults to the shipped office (tests pass small rooms). */
   layout?: Layout;
+  /**
+   * Ambient visitors: this many non-session people who are placed in the room on the first tick and then keep using
+   * the lounge, arcades, foosball, kitchenette, cooler and ping-pong tables on their own. Default 0 (tests).
+   */
+  ambient?: number;
 }
 
 const CAP = 24;
@@ -100,6 +105,22 @@ const MATCH_RETRY_S = 20;
 const MATCH_MIN_S = 20;
 const MATCH_SPAN_S = 20;
 const VISITOR_SHIRT = "#c9c3b1";
+/** With an ambient crowd, ping-pong starts every 30-80 s (and the first match a few seconds in). */
+const AMBIENT_MATCH_MIN_S = 30;
+const AMBIENT_MATCH_SPAN_S = 50;
+const AMBIENT_FIRST_MATCH_S = 4;
+const AMBIENT_SHIRTS = ["#4f8fbf", "#b5483a", "#6d8b4a", "#8a6fb5", "#e4a45c", "#3fa6a0", "#c06c84", "#7a8a99"];
+
+type AmbientKind = "lounge" | "arcade" | "foosball" | "drink" | "cooler" | "plant";
+/** How often an ambient visitor picks each kind of activity (relative), and how long it stays (min, span in s). */
+const AMBIENT: Record<AmbientKind, { weight: number; min: number; span: number }> = {
+  lounge: { weight: 5, min: 40, span: 70 },
+  arcade: { weight: 3, min: 20, span: 30 },
+  foosball: { weight: 2, min: 20, span: 25 },
+  drink: { weight: 2, min: 4, span: 4 },
+  cooler: { weight: 1, min: 4, span: 4 },
+  plant: { weight: 1, min: 3, span: 3 },
+};
 
 interface Home {
   tile: Tile;
@@ -138,6 +159,12 @@ interface Character {
   lounge?: LoungeSeat;
   loungeAt?: number;
   visitor?: boolean;
+  /** Ambient visitor: never leaves; cycles through activities. */
+  ambient?: boolean;
+  /** Ambient: claimed spot key (one visitor per machine) and what it is doing there. */
+  spot?: string;
+  doing?: AmbientKind;
+  lastDoing?: AmbientKind;
 }
 
 interface Match {
@@ -183,10 +210,13 @@ export class OfficeSim {
   private nextMatchAt: number | undefined;
   private visitors = 0;
   private readonly rng = mulberry32(0x5eed);
+  private readonly ambientCount: number;
+  private ambientSpawned = false;
 
   constructor(opts: OfficeOptions = {}) {
     this.dayKey = opts.dayKey ?? localDayKey;
     this.layout = opts.layout ?? OFFICE_LAYOUT;
+    this.ambientCount = Math.max(0, Math.floor(opts.ambient ?? 0));
   }
 
   contextStarted(e: ContextStartedEvent): void {
@@ -267,10 +297,15 @@ export class OfficeSim {
     this.last = nowMs;
     this.now = nowMs;
     this.rollDay(nowMs);
+    if (!this.ambientSpawned) this.spawnAmbient();
     for (const c of [...this.chars.values()]) this.advance(c, dt);
     for (const c of this.chars.values()) {
       if (c.phase === "seated") c.pose = this.restingPose(c);
       if (c.phase === "lounging") c.pose = "sit-idle";
+      if (c.phase === "ambient" && (c.doing === "arcade" || c.doing === "foosball") && c.steps[0]?.k === "sleep") {
+        // button mashing / rod spinning: alternate the reach and stand frames
+        c.pose = Math.floor((this.now + (fnv1a(c.key) % 300)) / 320) % 2 === 0 ? "hand-over" : "stand";
+      }
       this.goLounge(c);
       this.wander(c);
     }
@@ -560,9 +595,11 @@ export class OfficeSim {
   }
 
   private matchEligible(c: Character): boolean {
+    if (this.matchOf(c)) return false;
+    if (c.ambient) return c.phase === "ambient";
     return (
       c.role === "worker" && !c.visitor && c.key === c.id && !!c.home && c.activity === "idle" &&
-      (c.phase === "seated" || c.phase === "lounging") && !this.matchOf(c)
+      (c.phase === "seated" || c.phase === "lounging")
     );
   }
 
@@ -622,6 +659,8 @@ export class OfficeSim {
 
   private joinMatch(c: Character, spot: { tile: Tile; dir: Dir }): void {
     c.lounge = undefined;
+    c.spot = undefined;
+    c.doing = undefined;
     c.wanderAt = undefined;
     c.loungeAt = undefined;
     c.phase = "toMatch";
@@ -640,7 +679,10 @@ export class OfficeSim {
     this.matches = this.matches.filter((x) => x !== m);
     for (const c of m.players) {
       if (c.phase !== "toMatch" && c.phase !== "playing") continue;
-      if (c.visitor) {
+      if (c.ambient) {
+        c.phase = "ambient";
+        this.ambientNext(c);
+      } else if (c.visitor) {
         c.phase = "leaving";
         c.steps = [goto(this.layout.spawn), this.removeStep(c)];
       } else if (c.home) {
@@ -677,7 +719,101 @@ export class OfficeSim {
   }
 
   private matchInterval(): number {
+    if (this.ambientCount > 0) return (AMBIENT_MATCH_MIN_S + this.rng() * AMBIENT_MATCH_SPAN_S) * 1000;
     return (MATCH_EVERY_MIN_S + this.rng() * MATCH_EVERY_SPAN_S) * 1000;
+  }
+
+  // --- ambient crowd ---
+
+  /** Places the ambient crowd straight at their first activities (so the lounge and games are busy from the start). */
+  private spawnAmbient(): void {
+    this.ambientSpawned = true;
+    for (let i = 0; i < this.ambientCount; i++) {
+      const id = `ambient:${i}`;
+      const c = this.create(id, "worker", "Visitor", AMBIENT_SHIRTS[i % AMBIENT_SHIRTS.length]);
+      c.visitor = true;
+      c.ambient = true;
+      c.activity = "idle";
+      this.chars.set(c.key, c);
+      this.ambientNext(c, true);
+    }
+    if (this.ambientCount > 0) this.nextMatchAt = this.now + AMBIENT_FIRST_MATCH_S * 1000;
+  }
+
+  /** Free spots for each ambient activity (a spot held by another visitor, or a taken lounge seat, is skipped). */
+  private ambientOptions(c: Character): Map<AmbientKind, { key: string; tile: Tile; dir: Dir; pose: CharPose; seat?: LoungeSeat }[]> {
+    const held = new Set<string>();
+    for (const o of this.chars.values()) if (o !== c && o.spot) held.add(o.spot);
+    const out = new Map<AmbientKind, { key: string; tile: Tile; dir: Dir; pose: CharPose; seat?: LoungeSeat }[]>();
+    const push = (kind: AmbientKind, tile: Tile, dir: Dir, pose: CharPose, seat?: LoungeSeat): void => {
+      const key = `${tile.x},${tile.y}`;
+      if (held.has(key)) return;
+      const list = out.get(kind) ?? [];
+      list.push({ key, tile, dir, pose, ...(seat ? { seat } : {}) });
+      out.set(kind, list);
+    };
+    for (const s of this.layout.loungeSeats) {
+      if (this.layout.zoneAt(s.tile.x, s.tile.y)?.kind === "boss" || !this.loungeFree(s)) continue;
+      push("lounge", s.tile, s.dir, "sit-idle", s);
+    }
+    for (const p of this.layout.playSpots) push(p.kind, p.tile, p.dir, "stand");
+    for (const p of this.layout.pois) {
+      if (p.kind === "coffee" || p.kind === "vending" || p.kind === "fridge") push("drink", p.tile, p.dir, "drink");
+      else if (p.kind === "cooler") push("cooler", p.tile, "NE", "stand");
+    }
+    for (const t of this.layout.plantSpots) push("plant", t, "NE", "stand");
+    return out;
+  }
+
+  /** Sends an ambient visitor to its next activity; `place` puts it there at once, part way through its stay. */
+  private ambientNext(c: Character, place = false): void {
+    c.spot = undefined;
+    c.lounge = undefined;
+    c.doing = undefined;
+    c.phase = "ambient";
+    const opts = this.ambientOptions(c);
+    const from = this.tileOf(c);
+    for (let tries = 0; tries < 6; tries++) {
+      const kinds = [...opts.keys()].filter((k) => (opts.get(k)?.length ?? 0) > 0);
+      if (kinds.length === 0) break;
+      const weight = (k: AmbientKind): number => AMBIENT[k].weight * (k === c.lastDoing ? 0.3 : 1);
+      let r = c.rng() * kinds.reduce((n, k) => n + weight(k), 0);
+      let kind = kinds[0] as AmbientKind;
+      for (const k of kinds) {
+        r -= weight(k);
+        if (r <= 0) {
+          kind = k;
+          break;
+        }
+      }
+      const list = opts.get(kind) ?? [];
+      const [o] = list.splice(Math.floor(c.rng() * list.length), 1);
+      if (!o) continue;
+      if (!place && !this.reaches(from, o.tile)) continue;
+      const cfg = AMBIENT[kind];
+      const secs = (cfg.min + c.rng() * cfg.span) * (place ? 0.2 + c.rng() * 0.8 : 1);
+      c.spot = o.key;
+      c.lastDoing = kind;
+      if (o.seat) c.lounge = o.seat;
+      if (place) {
+        c.pos = centre(o.tile);
+        c.dir = o.dir;
+      }
+      c.steps = [
+        goto(o.tile),
+        run(() => {
+          c.dir = o.dir;
+          c.pose = o.pose;
+          c.doing = kind;
+        }),
+        { k: "sleep", left: secs },
+        run(() => this.ambientNext(c)),
+      ];
+      return;
+    }
+    // nothing free or reachable: stand where it is and try again shortly
+    c.pose = "stand";
+    c.steps = [{ k: "sleep", left: 5 }, run(() => this.ambientNext(c))];
   }
 
   // --- movement ---

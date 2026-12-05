@@ -53,14 +53,6 @@ function build(kind: ChairKind, dir: Dir, layer: "back" | "front"): Kit {
     k.box(-0.04, 0.04, -0.04, 0.04, 2, seatZ - 3, col.base);
     k.box(-R, R, -R, R, seatZ - 3, seatZ, col.seat, true);
   }
-  if (kind !== "stool" && layer === "front") {
-    // armrests along the two sides of the seat: they cover the sitter's hips
-    const arm = kind === "leather" ? 0.09 : 0.06;
-    const lat = f.u === 0 ? [[-R, -R + arm, -R + 0.02, R - 0.02], [R - arm, R, -R + 0.02, R - 0.02]] : [[-R + 0.02, R - 0.02, -R, -R + arm], [-R + 0.02, R - 0.02, R - arm, R]];
-    for (const [u0, u1, v0, v1] of lat as number[][]) {
-      k.box(u0 as number, u1 as number, v0 as number, v1 as number, seatZ, seatZ + (kind === "leather" ? 6 : 4), col.arm, true);
-    }
-  }
   if (kind !== "stool" && mine(true)) {
     const t = kind === "leather" ? 0.12 : 0.08;
     const h = kind === "leather" ? 24 : 15;
@@ -72,6 +64,16 @@ function build(kind: ChairKind, dir: Dir, layer: "back" | "front"): Kit {
       const u0 = bu > 0 ? R - t : -R;
       k.box(u0, u0 + t, -R + 0.02, R - 0.02, z0, z0 + h, { top: col.back, front: shade(col.back, 0.82), side: shade(col.back, 0.64) }, true);
     }
+  }
+  if (kind !== "stool") {
+    // armrests along the two sides of the seat. The far one (-u or -v) is behind the sitter and goes in the back
+    // layer; only the near one covers the sitter's hips. (Both used to be in front, so the far arm hid the sitter's face.)
+    const arm = kind === "leather" ? 0.09 : 0.06;
+    const lat = f.u === 0 ? [[-R, -R + arm, -R + 0.02, R - 0.02], [R - arm, R, -R + 0.02, R - 0.02]] : [[-R + 0.02, R - 0.02, -R, -R + arm], [-R + 0.02, R - 0.02, R - arm, R]];
+    const [far, near] = lat as [number[], number[]];
+    const mineArm = layer === "front" ? near : far;
+    const [u0, u1, v0, v1] = mineArm as [number, number, number, number];
+    k.box(u0, u1, v0, v1, seatZ, seatZ + (kind === "leather" ? 6 : 4), col.arm, true);
   }
   return k;
 }

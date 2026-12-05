@@ -83,3 +83,15 @@ describe("seat draw order", () => {
     expect(order([walker])).toContain("char:v");
   });
 });
+
+describe("camera clamp", () => {
+  it("lets the view centre move anywhere over the room at any zoom, so a drag always pans", async () => {
+    const { clampCamera, ROOM_W, ROOM_H } = await import("./renderer");
+    // the old clamp pinned the centre to the middle whenever the room fit the view
+    const moved = clampCamera({ cx: ROOM_W / 2 - 300, cy: ROOM_H / 2 + 200, zoom: 0.5 });
+    expect(moved.cx).toBe(ROOM_W / 2 - 300);
+    expect(moved.cy).toBe(ROOM_H / 2 + 200);
+    const out = clampCamera({ cx: -50, cy: ROOM_H + 999, zoom: 4 });
+    expect(out).toEqual({ cx: 0, cy: ROOM_H, zoom: 4 });
+  });
+});

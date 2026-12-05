@@ -8,7 +8,7 @@ import type { SpriteArt } from "./furniture";
 
 /** Exhaustive by type: adding a FurnitureKind without listing how it is drawn fails the build. */
 const HOW: Record<FurnitureKind, "tile" | "none" | "seat" | "kit" | "desk"> = {
-  plant: "tile", bookshelf: "tile", filing: "tile", cooler: "tile", standingDesk: "tile",
+  plant: "kit", bookshelf: "kit", filing: "kit", cooler: "tile", standingDesk: "tile",
   door: "none", drop: "none", rug: "none", bossDesk: "desk", bossSeat: "seat", desk: "desk", chair: "seat", stool: "seat",
   sofa: "seat", beanBag: "seat",
   coffeeTable: "kit", tv: "kit", pingPong: "kit", arcade: "kit", foosball: "kit", vending: "kit", coffeeMachine: "kit", fridge: "kit",
@@ -50,7 +50,7 @@ describe("prop art", () => {
 
   it("every v2 kind in the shipped room is drawn by a kit generator, not a placeholder", () => {
     for (const k of ["sofa", "beanBag"] as const) expect(loungeSeatLayers(k, k === "sofa" ? 3 : 1, 1, "NE").back.rows.length).toBeGreaterThan(4);
-    for (const kind of ["coffeeTable", "tv", "pingPong", "arcade", "foosball", "vending", "coffeeMachine", "fridge", "whiteboard", "reception", "copier", "printer", "crt", "tower", "corkBoard", "server", "rotaryPhone", "inTray", "cables"] as const) {
+    for (const kind of ["coffeeTable", "tv", "pingPong", "arcade", "foosball", "vending", "coffeeMachine", "fridge", "whiteboard", "reception", "copier", "printer", "crt", "tower", "corkBoard", "server", "rotaryPhone", "inTray", "cables", "bookshelf", "filing", "plant"] as const) {
       expect(PROP_KINDS.has(kind), kind).toBe(true);
     }
   });
@@ -95,6 +95,27 @@ describe("prop art", () => {
       expect(p.x).toBeLessThan(art.rows[0]?.length ?? 0);
       expect(p.y).toBeGreaterThanOrEqual(0);
       expect(p.y).toBeLessThan(art.rows.length);
+    }
+  });
+
+  it("multi-tile bookshelves and filing rows are one sprite spanning the whole placement (no per-tile seams)", () => {
+    for (const kind of ["bookshelf", "filing"] as const) {
+      const one = propArt(kind, 1, 1, true) as SpriteArt;
+      const four = propArt(kind, 4, 1, true) as SpriteArt;
+      // each extra tile along u widens the sprite by 16 px
+      expect(dimsOf(four).w - dimsOf(one).w, kind).toBe(48);
+    }
+  });
+});
+
+describe("chair layers", () => {
+  it("the far armrest is in the back layer, so nothing in front reaches above the near arm (the boss's face stays visible)", async () => {
+    const { chairLayers, LEATHER_SEAT_Z } = await import("./chairgen");
+    for (const dir of ["SE", "SW"] as const) {
+      const front = chairLayers("leather", dir).front as SpriteArt;
+      const top = front.rows.findIndex((r) => /[^.]/.test(r));
+      // near arm top is LEATHER_SEAT_Z + 6 above the anchor, plus its outline; the far arm would be ~6 px higher
+      expect(front.ay - top, dir).toBeLessThanOrEqual(LEATHER_SEAT_Z + 6 + 2);
     }
   });
 });

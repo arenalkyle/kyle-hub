@@ -11,7 +11,7 @@ import { areaPixel } from "./art/propgen";
 type G = CanvasRenderingContext2D;
 
 export interface Displays {
-  /** 30-day daily spend, oldest first. */
+  /** 30-day daily spend, oldest first, today last. */
   spend?: number[];
   /** Brain health 0..100. */
   brainScore?: number;
@@ -70,10 +70,24 @@ function text(g: G, a: Area, sx: number, sy: number, s: string, i0: number, j0: 
   }
 }
 
-/** TV: dark screen, "30D" label and the 30-day spend as a filled area chart; today's column is amber. */
-export function drawSpendScreen(g: G, a: Area, sx: number, sy: number, daily: readonly number[]): void {
+/** TV chart windows: the first lounge TV shows the last 7 days, the second the last 30. */
+export const TV_WINDOWS = [7, 30] as const;
+/** One TV animation loop: the line sweeps in left to right, then holds with today's point blinking. */
+export const TV_CYCLE_MS = 12000;
+const TV_SWEEP_MS = 2500;
+
+/** How many chart columns are drawn at `now` (0..n): the sweep-in, then all of them. */
+export function sweepColumns(n: number, now: number, phase = 0): number {
+  const t = (((now + phase) % TV_CYCLE_MS) + TV_CYCLE_MS) % TV_CYCLE_MS;
+  return t >= TV_SWEEP_MS ? n : Math.min(n, Math.floor((t / TV_SWEEP_MS) * (n + 1)));
+}
+
+/**
+ * TV: dark screen, a "7D"/"30D" label and the daily spend of the last `days` as a line over a filled area.
+ * The line sweeps in on a loop and today's point blinks, so the screen visibly updates; `daily` undefined shows "NO DATA".
+ */
+export function drawSpendScreen(g: G, a: Area, sx: number, sy: number, daily: readonly number[] | undefined, days: number, now: number, phase = 0): void {
   const top = 7, base = a.h - 2;
-  const cols = sparkColumns(daily, a.w - 2, base - top);
   for (let i = 0; i < a.w; i++) {
     const p = areaPixel(a, sx, sy, i, 0);
     g.fillStyle = "#0b2236";
@@ -82,18 +96,36 @@ export function drawSpendScreen(g: G, a: Area, sx: number, sy: number, daily: re
     g.fillStyle = "#2b4a66";
     g.fillRect(q.x, q.y, 1, 1);
   }
-  text(g, a, sx, sy, "30D", 2, 1, "#6f9fc8");
-  cols.forEach((h, k) => {
+  text(g, a, sx, sy, `${days}D`, 2, 1, "#6f9fc8");
+  if (!daily || daily.length === 0) {
+    if (Math.floor(now / 700) % 2 === 0) text(g, a, sx, sy, "NO DATA", Math.max(0, Math.floor((a.w - textWidth("NO DATA")) / 2)), top + 2, "#4f7fa8");
+    return;
+  }
+  const cols = sparkColumns(daily.slice(-days), a.w - 2, base - top);
+  const shown = sweepColumns(cols.length, now, phase);
+  const blink = Math.floor(now / 500) % 2 === 0;
+  let prev: number | undefined;
+  for (let k = 0; k < shown; k++) {
+    const h = cols[k] as number;
     const i = k + 1;
     const p = areaPixel(a, sx, sy, i, base - h);
-    const last = k === cols.length - 1;
     if (h > 1) {
-      g.fillStyle = "#1f6fae";
+      g.fillStyle = "#16486f";
       g.fillRect(p.x, p.y + 1, 1, h - 1);
     }
-    g.fillStyle = last ? "#ffd24b" : "#8fe6ff";
+    // join to the previous point so steep days read as a line, not separate dots
+    if (prev !== undefined && Math.abs(prev - h) > 1) {
+      const lo = Math.min(prev, h), hi = Math.max(prev, h);
+      const q = areaPixel(a, sx, sy, i, base - hi);
+      g.fillStyle = "#5fc4ea";
+      g.fillRect(q.x, q.y, 1, hi - lo);
+    }
+    prev = h;
+    const last = k === cols.length - 1;
+    const head = k === shown - 1 && shown < cols.length;
+    g.fillStyle = last ? (blink ? "#ffd24b" : "#8fe6ff") : head ? "#ffffff" : "#8fe6ff";
     g.fillRect(p.x, p.y, 1, 1);
-  });
+  }
 }
 
 /** Whiteboard score panel: the brain score in pixel digits over a health bar. */

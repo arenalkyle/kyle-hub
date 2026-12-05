@@ -42,14 +42,15 @@ function sofaLayers(w: number, h: number): SeatLayers {
     const u0 = -hw + 0.18 + i * ((w - 0.36) / w), u1 = -hw + 0.18 + (i + 1) * ((w - 0.36) / w) - 0.02;
     back.box(u0, u1, -hh + 0.06, hh - 0.3, 4, 8, lit(fabric), true);
   }
+  // Painter's order: the far arm (-u) sits behind both the sitters and the backrest, so it goes in the back layer;
+  // the backrest then the near arm (+u) go in front. (The far arm used to be drawn last, over the backrest.)
+  const armStyle = lit(shade(fabric, 0.85));
+  back.box(-hw + 0.02, -hw + 0.18, -hh + 0.08, hh - 0.02, 0, 15, armStyle, true);
   const front = mk(w, h, 30);
-  front.box(-hw + 0.16, hw - 0.16, hh - 0.3, hh - 0.02, 4, 18, lit(shade(fabric, 0.92)), true);
-  for (let i = 1; i < w; i++) front.line(-hw + 0.16 + i * ((w - 0.32) / w), -hw + 0.16 + i * ((w - 0.32) / w) + 0.03, hh - 0.02, 5, shade(fabric, 0.6));
+  front.box(-hw + 0.18, hw - 0.18, hh - 0.3, hh - 0.02, 4, 18, lit(shade(fabric, 0.92)), true);
+  for (let i = 1; i < w; i++) front.line(-hw + 0.18 + i * ((w - 0.36) / w), -hw + 0.18 + i * ((w - 0.36) / w) + 0.03, hh - 0.02, 5, shade(fabric, 0.6));
   front.line(-hw + 0.2, hw - 0.2, hh - 0.02, 15, shade(fabric, 1.15));
-  for (const side of [-1, 1]) {
-    const u0 = side < 0 ? -hw + 0.02 : hw - 0.18, u1 = side < 0 ? -hw + 0.18 : hw - 0.02;
-    front.box(u0, u1, -hh + 0.08, hh - 0.02, 0, 15, lit(shade(fabric, 0.85)), true);
-  }
+  front.box(hw - 0.18, hw - 0.02, -hh + 0.08, hh - 0.02, 0, 15, armStyle, true);
   const [b, f] = finishLayer(back, front) as [SpriteArt, SpriteArt];
   return { back: b, front: f, seatZ: 8 };
 }
@@ -460,6 +461,78 @@ function rotaryPhone(w: number, h: number): SpriteArt {
   return done(k);
 }
 
+// ---------------------------------------------------------------- storage and greenery
+// These replace per-tile hand sprites: tiling a 1-tile sprite along a multi-tile placement left seams where the
+// next tile's art did not line up with (or cover) the previous one. One sprite per placement has no seams.
+
+/** Deterministic 0..1 sequence for book sizes and colours. */
+function seq(seed: number): () => number {
+  let s = (seed * 2654435761) >>> 0 || 1;
+  return () => {
+    s ^= s << 13;
+    s ^= s >>> 17;
+    s ^= s << 5;
+    return ((s >>> 0) % 10000) / 10000;
+  };
+}
+
+/** Bookshelf along u, back against -v: one bay per tile, four shelves of mixed books facing +v. */
+function bookshelf(w: number, h: number): SpriteArt {
+  const k = mk(w, h, 54);
+  const hw = w / 2, hh = h / 2;
+  const wood = "#8a5a32";
+  const v0 = hh - 0.5, v1 = hh - 0.04;
+  k.box(-hw + 0.03, hw - 0.03, v0, v1, 0, 50, lit(wood), true);
+  const books = ["#c0504d", "#3f8fb5", "#e0b13a", "#6d8b4a", "#8a6fb5", "#d9d4c2", "#3fa6a0", "#b5623d"];
+  const r = seq(w * 31 + 7);
+  const shelves: [number, number][] = [[3, 13], [15, 25], [27, 37], [39, 48]];
+  for (let bay = 0; bay < w; bay++) {
+    const u0 = -hw + bay + 0.1, u1 = -hw + bay + 0.9;
+    for (const [z0, z1] of shelves) {
+      k.face(u0, u1, v1, z0, z1, "#3b2617");
+      let u = u0 + 0.02;
+      while (u < u1 - 0.05) {
+        const bw = 0.05 + r() * 0.05;
+        const top = z0 + 5 + Math.floor(r() * (z1 - z0 - 5));
+        if (r() > 0.12) k.face(u, Math.min(u1 - 0.02, u + bw), v1, z0, top, books[Math.floor(r() * books.length)] as string);
+        u += bw + 0.012;
+      }
+    }
+    if (bay > 0) k.face(-hw + bay - 0.03, -hw + bay + 0.03, v1, 0, 50, shade(wood, 0.8));
+  }
+  return done(k);
+}
+
+/** A row of two-drawer-wide filing cabinets, one per tile, drawers facing +v. Drawn left to right so each covers the one behind. */
+function filing(w: number, h: number): SpriteArt {
+  const k = mk(w, h, 40);
+  const hw = w / 2, hh = h / 2;
+  const steel = S("#e4e7ee", "#c3c7d1", "#9a9fab");
+  const v0 = hh - 0.62, v1 = hh - 0.06;
+  for (let i = 0; i < w; i++) {
+    const u0 = -hw + i + 0.06, u1 = -hw + i + 0.94;
+    k.box(u0, u1, v0, v1, 0, 36, steel, true);
+    for (const z of [9, 18, 27]) k.line(u0 + 0.03, u1 - 0.03, v1, z, "#7d828e");
+    for (const z of [5, 14, 23, 32]) k.face((u0 + u1) / 2 - 0.1, (u0 + u1) / 2 + 0.1, v1, z, z + 1, "#d4a531");
+  }
+  return done(k);
+}
+
+/** Potted plant: terracotta pot, then three tiers of foliage. */
+function plant(): SpriteArt {
+  const k = mk(1, 1, 44);
+  const pot = { top: "#c9764c", front: "#b5623d", side: "#8a4529" };
+  k.prism(0, 0, 0.2, 0, 10, pot, true);
+  k.prism(0, 0, 0.23, 10, 12, { top: "#4a3020", front: "#c9764c", side: "#9a5434" }, true);
+  k.box(-0.03, 0.03, -0.03, 0.03, 12, 16, solid("#5a3d22"));
+  const leaf = (c: string): { top: string; front: string; side: string } => ({ top: shade(c, 1.12), front: c, side: shade(c, 0.72) });
+  k.prism(0, 0, 0.42, 15, 25, leaf("#4f9d58"), true);
+  k.prism(0.02, -0.02, 0.33, 25, 33, leaf("#5aae63"), true);
+  k.prism(0.04, -0.04, 0.2, 33, 39, leaf("#6fc277"), true);
+  for (const [u, v, z] of [[-0.2, 0.3, 22], [0.25, 0.2, 19], [0.05, 0.32, 29], [-0.1, 0.2, 36], [0.3, -0.1, 27]] as const) k.dot(u, v, z, "#8fdc8f");
+  return done(k);
+}
+
 type Gen = (w: number, h: number, wall: boolean) => SpriteArt;
 
 const GENERATORS: Partial<Record<FurnitureKind, Gen>> = {
@@ -482,6 +555,9 @@ const GENERATORS: Partial<Record<FurnitureKind, Gen>> = {
   cables,
   inTray,
   rotaryPhone,
+  bookshelf,
+  filing,
+  plant,
 };
 
 const cache = new Map<string, SpriteArt | null>();

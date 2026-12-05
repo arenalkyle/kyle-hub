@@ -690,3 +690,65 @@ describe("OfficeSim ping-pong", () => {
 function seatOf(layout: typeof GAMES, i: number): [number, number] {
   return [(layout.desks[i]?.seat.x ?? 0) + 0.5, (layout.desks[i]?.seat.y ?? 0) + 0.5];
 }
+
+describe("ambient crowd", () => {
+  const ambient = (sim: OfficeSim): CharacterView[] => sim.snapshot().chars.filter((c) => c.id.startsWith("ambient:"));
+
+  it("is off by default", () => {
+    const h = harness();
+    h.tick(5);
+    expect(ambient(h.sim)).toHaveLength(0);
+  });
+
+  it("places the crowd on the first tick, some already sitting in the lounge, all tagged as visitors", () => {
+    const h = harness({ ambient: 10 });
+    const crowd = ambient(h.sim);
+    expect(crowd).toHaveLength(10);
+    expect(crowd.every((c) => c.visitor)).toBe(true);
+    h.tick(0.2);
+    const seats = new Set(OFFICE_LAYOUT.loungeSeats.map((s) => `${s.tile.x},${s.tile.y}`));
+    const sitting = ambient(h.sim).filter((c) => c.pose === "sit-idle" && seats.has(`${Math.floor(c.x)},${Math.floor(c.y)}`));
+    expect(sitting.length).toBeGreaterThan(0);
+  });
+
+  it("never puts two visitors on one lounge seat or machine", () => {
+    const h = harness({ ambient: 14 });
+    for (let s = 0; s < 120; s += 5) {
+      h.tick(5);
+      const still = ambient(h.sim).filter((c) => c.pose !== "walk");
+      const tiles = still.map((c) => `${Math.floor(c.x)},${Math.floor(c.y)}`);
+      expect(new Set(tiles).size).toBe(tiles.length);
+    }
+  });
+
+  it("uses the arcades and starts ping-pong on its own, with no clicks or sessions", () => {
+    const h = harness({ ambient: 10 });
+    const arcade = new Set(OFFICE_LAYOUT.playSpots.filter((p) => p.kind === "arcade").map((p) => `${p.tile.x},${p.tile.y}`));
+    let played = false, gamed = false;
+    h.until(() => {
+      const s = h.sim.snapshot();
+      if (s.matches.length > 0) played = true;
+      if (ambient(h.sim).some((c) => c.pose !== "walk" && arcade.has(`${Math.floor(c.x)},${Math.floor(c.y)}`))) gamed = true;
+      return played && gamed;
+    }, 300);
+    expect(played).toBe(true);
+    expect(gamed).toBe(true);
+  });
+
+  it("does not count against the worker cap and never leaves", () => {
+    const h = harness({ ambient: 6 });
+    h.tick(400);
+    expect(ambient(h.sim)).toHaveLength(6);
+  });
+});
+
+describe("play spots", () => {
+  it("every arcade has a walkable spot in front, facing it; foosball tables have one per side", () => {
+    const arcades = OFFICE_LAYOUT.placements.filter((p) => p.kind === "arcade");
+    const spots = OFFICE_LAYOUT.playSpots;
+    expect(spots.filter((s) => s.kind === "arcade")).toHaveLength(arcades.length);
+    for (const s of spots) expect(OFFICE_LAYOUT.blocked(s.tile.x, s.tile.y)).toBe(false);
+    const foos = OFFICE_LAYOUT.placements.filter((p) => p.kind === "foosball").length;
+    expect(spots.filter((s) => s.kind === "foosball").length).toBe(foos * 2);
+  });
+});

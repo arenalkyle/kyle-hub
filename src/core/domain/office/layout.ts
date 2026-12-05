@@ -105,6 +105,13 @@ export interface PingPongSpot {
   players: [{ tile: Tile; dir: Dir }, { tile: Tile; dir: Dir }];
 }
 
+/** A standing spot at a game machine (arcade cabinet or foosball table) where an ambient visitor plays. */
+export interface PlaySpot {
+  kind: "arcade" | "foosball";
+  tile: Tile;
+  dir: Dir;
+}
+
 export type PoiKind = "bookshelf" | "filing" | "server" | "cooler" | "vending" | "coffee" | "fridge";
 
 export interface Poi {
@@ -130,6 +137,8 @@ export interface Layout {
   pois: Poi[];
   loungeSeats: LoungeSeat[];
   pingPong: PingPongSpot[];
+  /** Standing spots at arcades and foosball tables. */
+  playSpots: PlaySpot[];
   /** Walkable tiles next to a plant (wander targets). */
   plantSpots: Tile[];
   door: Tile;
@@ -286,6 +295,19 @@ export function buildLayout(spec: LayoutSpec): Layout {
       };
     });
 
+  // arcades face +y (stand in front, facing NE); foosball tables get a player on each long side
+  const playSpots: PlaySpot[] = [];
+  for (const p of placements) {
+    if (p.kind === "arcade") {
+      const t = { x: p.x, y: p.y + p.h };
+      if (walkable(t)) playSpots.push({ kind: "arcade", tile: t, dir: "NE" });
+    } else if (p.kind === "foosball") {
+      const near = { x: p.x, y: p.y + p.h }, far = { x: p.x + p.w - 1, y: p.y - 1 };
+      if (walkable(near)) playSpots.push({ kind: "foosball", tile: near, dir: "NE" });
+      if (walkable(far)) playSpots.push({ kind: "foosball", tile: far, dir: "SW" });
+    }
+  }
+
   const furniture: Furniture[] = placements.flatMap((p) => tilesOf(p).map((t) => ({ kind: p.kind, x: t.x, y: t.y })));
 
   const boss = placements.find((p) => p.kind === "bossDesk");
@@ -306,6 +328,7 @@ export function buildLayout(spec: LayoutSpec): Layout {
     pois,
     loungeSeats,
     pingPong,
+    playSpots,
     plantSpots,
     door: spec.door,
     spawn: { x: spec.door.x, y: -1 },

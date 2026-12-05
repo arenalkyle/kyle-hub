@@ -19,6 +19,7 @@ import { setLightOverride, ToyState, type LightMode } from "./toys";
  * `?click=character` clicks the first drawn one, all right after the first frame.
  * Live data (26.2): the preview feeds fake ccData to the TV, whiteboard, cork board and server LEDs (`?cpu=0..100`), and `?popover=server|whiteboard|tv|cork|boss|door` opens that panel after the first frame
  * (`&press=<button id>` then clicks a panel button, e.g. `door-session` for the confirm step, `retro-run`; `&retro=running|done|error` seeds the boss run state).
+ * `?ambient=N` sets the ambient crowd (default 10; 0 turns it off).
  * Drag to pan, wheel to zoom, double-click to reset the view.
  */
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
@@ -174,7 +175,7 @@ function start(): void {
       cy: focus?.sy ?? (Number(params.get("cy")) || undefined),
     } as Partial<import("./renderer").Camera>);
   }
-  const sim = new OfficeSim();
+  const sim = new OfficeSim({ ambient: Math.max(0, Number(params.get("ambient") ?? 10) || 0) });
   const load = Math.min(48, Math.max(0, Number(params.get("load") ?? 0) || 0));
   const steps = load > 0 ? [] : script();
   for (let i = 0; i < load; i++) {

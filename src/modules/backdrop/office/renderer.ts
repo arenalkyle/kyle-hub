@@ -7,7 +7,7 @@ import { CHAIR_ART, LEATHER_SEAT_Z, SEAT_Z, type ChairKind } from "./art/chairge
 import { BOSS_DESK_Z } from "./art/bossgen";
 import { placeholderArt } from "./art/placeholder";
 import { loungeSeatLayers, propArt } from "./art/propgen";
-import { drawBoardScore, drawNoteCounts, drawSpendScreen, type Displays } from "./displays";
+import { drawBoardScore, drawNoteCounts, drawSpendScreen, TV_WINDOWS, type Displays } from "./displays";
 import { drawArcadeScreen, drawCrtScreen, drawCrtOff, drawRally } from "./animated";
 import { placeTags, type TagBox } from "./tags";
 import { drawList, footprint, pointFootprint, type DepthEntry, type DrawStep, type Footprint } from "./depth";
@@ -17,7 +17,8 @@ import {
   WALL_LEFT, WALL_LEFT_WINDOW,
   WALL_RIGHT, WALL_RIGHT_CLOCK, WALL_RIGHT_DOOR, WALL_RIGHT_WINDOW,
 } from "./art/tiles";
-import { FLOOR_DARKEST, FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
+import { FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
+import { EXT_TILES, exteriorArt, exteriorProps, GRASS_FILL, groundAt, groundTile, type ExteriorProp } from "./art/exterior";
 import { BUBBLE_ROWS, PADDLE_FWD_ROWS, PADDLE_UP_ROWS, PAPER_HELD_ROWS } from "./bubble";
 import { bake, colourWord, sprite, type Palette, type Sprite } from "./pixel";
 import { outlineSprite, pickRect, targetBounds, type HitRect, type HitTarget } from "./hit";
@@ -83,6 +84,8 @@ const OY = MARGIN + 56;
 /** Base canvas size in pixels: the room plus a margin. */
 export const ROOM_W = OX + GRID_W * 16 + MARGIN;
 export const ROOM_H = OY + (GRID_W + GRID_H) * 8 + MARGIN;
+/** The grounds reach this far (base px) past the room box on every side. */
+const EXT_PX = EXT_TILES * 16;
 /** Stored cameras with another version (room size or camera model changed) are ignored. */
 export const CAMERA_VERSION = `2:${GRID_W}x${GRID_H}`;
 /** Wall pieces are 48 px tall; they are drawn so their bottom row sits on the back edge. */
@@ -90,6 +93,11 @@ const WALL_RISE = 47;
 /** Left wall pieces are mirrored and sheared the other way: their bottom edge is 7 px lower at the outer end. */
 const LEFT_WALL_RISE = 46;
 const BOSS_LOOK = { outfit: 0, skin: 0, hairStyle: 0, hairColor: 0 } as const;
+
+/** The view centre stays over the room box; the zoom and the view size never pin it (so a drag always pans). */
+export function clampCamera(c: Camera): Camera {
+  return { ...c, cx: Math.min(ROOM_W, Math.max(0, c.cx)), cy: Math.min(ROOM_H, Math.max(0, c.cy)) };
+}
 
 /** Iso projection of a floor point (tile units) to base pixels. */
 export function project(x: number, y: number): { sx: number; sy: number } {
@@ -187,7 +195,7 @@ function nameTag(name: string): Sprite {
 const seatKey = (x: number, y: number): number => Math.floor(y) * 1000 + Math.floor(x);
 
 /** Kinds drawn per tile from hand-made sprites; everything else is a placeholder box or handled elsewhere. */
-const TILE_ART = new Set<FurnitureKind>(["plant", "bookshelf", "filing", "cooler", "standingDesk"]);
+const TILE_ART = new Set<FurnitureKind>(["cooler", "standingDesk"]);
 /** Kinds with no draw entry of their own (seats and desks are built separately). */
 const NO_ENTRY = new Set<FurnitureKind>(["door", "drop", "rug", "desk", "bossDesk", "bossSeat", "chair", "stool", "sofa", "beanBag"]);
 /** Seated characters are lifted so their hips rest on the seat cushion. */
@@ -319,6 +327,7 @@ function drawPour(g: G, sx: number, sy: number, p: number | undefined): void {
 export function buildPropEntries(): Entry[] {
   const out: Entry[] = [];
   const L = OFFICE_LAYOUT;
+  let tvSeen = 0;
   const add = (id: string, fp: Footprint, sx: number, sy: number, draw: Step["draw"], target?: HitTarget): void => {
     out.push({ fp, pri: 0, sx, sy, steps: [{ id, draw, ...(target ? { target } : {}) }] });
   };
@@ -330,8 +339,8 @@ export function buildPropEntries(): Entry[] {
         const fp = footprint(x, y);
         const id = `${p.kind}@${x},${y}`;
         switch (p.kind) {
-          case "plant": case "bookshelf": case "filing": case "cooler":
-            add(id, fp, sx, sy, (g, c) => drawProp(g, p.kind, sx + (p.kind === "plant" ? rustleOffset(c.toys.progress(id, c.now, RUSTLE_MS)) : 0), sy), propTarget(p.kind, id));
+          case "cooler":
+            add(id, fp, sx, sy, (g) => drawProp(g, p.kind, sx, sy), propTarget(p.kind, id));
             break;
           case "standingDesk":
             add(id, fp, sx, sy, (g, c) => {
@@ -353,12 +362,13 @@ export function buildPropEntries(): Entry[] {
     const pins = ph.art.points?.notes;
     const table = p.kind === "pingPong" ? L.pingPong.findIndex((t) => t.table.x === p.x && t.table.y === p.y) : -1;
     const pid = `${p.kind}@${p.x},${p.y}`;
+    const tvIndex = p.kind === "tv" ? tvSeen++ : -1;
     add(pid, footprint(p.x, p.y, p.w, p.h), sx, sy, (g, c) => {
-      drawArt(g, ph.s, ph.art, sx, sy);
+      drawArt(g, ph.s, ph.art, sx + (p.kind === "plant" ? rustleOffset(c.toys.progress(pid, c.now, RUSTLE_MS)) : 0), sy);
       if (leds) drawLeds(g, leds, sx, sy, c.now, c.ledRate);
       if (screen && p.kind === "arcade") drawArcadeScreen(g, screen, sx, sy, c.now);
       else if (screen && p.kind === "crt") (c.toys.crtStatic(pid) ? drawCrtScreen : drawCrtOff)(g, screen, sx, sy, c.now);
-      if (screen && p.kind === "tv" && c.displays.spend) drawSpendScreen(g, screen, sx, sy, c.displays.spend);
+      if (screen && tvIndex >= 0) drawSpendScreen(g, screen, sx, sy, c.displays.spend, TV_WINDOWS[tvIndex % TV_WINDOWS.length] ?? 30, c.now, tvIndex * 1700);
       if (score && p.kind === "whiteboard" && c.displays.brainScore !== undefined) drawBoardScore(g, score, sx, sy, c.displays.brainScore);
       if (pins && p.kind === "corkBoard" && c.displays.notes) drawNoteCounts(g, pins, sx, sy, c.displays.notes);
       if (p.kind === "vending") drawSnack(g, sx, sy, c.toys.progress(pid, c.now, SNACK_MS));
@@ -639,12 +649,83 @@ function offscreen(w: number, h: number): { canvas: HTMLCanvasElement; g: Canvas
   return { canvas, g };
 }
 
-/** Floor and walls baked once at base scale (they sit behind everything, so they never need re-sorting). */
+/** Floor, slab edge and walls baked once at base scale (they sit behind everything, so they never need re-sorting). */
 function bakeStatic(): HTMLCanvasElement {
   const { canvas, g } = offscreen(ROOM_W, ROOM_H);
   drawFloor(g);
+  drawSlab(g);
   drawWalls(g);
   return canvas;
+}
+
+/** The building's floor slab: a short concrete face under the two open (front) edges, so the room sits on the grounds. */
+function drawSlab(g: CanvasRenderingContext2D): void {
+  const D = 6;
+  const face = (a: { sx: number; sy: number }, b: { sx: number; sy: number }, colour: string): void => {
+    g.fillStyle = colour;
+    g.beginPath();
+    g.moveTo(a.sx, a.sy);
+    g.lineTo(b.sx, b.sy);
+    g.lineTo(b.sx, b.sy + D);
+    g.lineTo(a.sx, a.sy + D);
+    g.closePath();
+    g.fill();
+    g.fillStyle = OUTLINE;
+    for (let x = Math.min(a.sx, b.sx); x < Math.max(a.sx, b.sx); x++) {
+      const t = (x - a.sx) / (b.sx - a.sx);
+      g.fillRect(x, Math.round(a.sy + (b.sy - a.sy) * t) + D - 1, 1, 1);
+    }
+  };
+  face(project(0, GRID_H), project(GRID_W, GRID_H), "#a49c8e");
+  face(project(GRID_W, GRID_H), project(GRID_W, 0), "#7d766a");
+}
+
+const EXT_PROPS: readonly ExteriorProp[] = exteriorProps(GRID_W, GRID_H);
+const extSprites = new Map<string, Sprite>();
+const groundSprites = new WeakMap<object, Sprite>();
+function drawExteriorProps(g: CanvasRenderingContext2D, props: readonly ExteriorProp[]): void {
+  for (const p of [...props].sort((a, b) => a.x + a.w / 2 + a.y + a.h / 2 - (b.x + b.w / 2 + b.y + b.h / 2))) {
+    const art = exteriorArt(p.kind, p.variant);
+    const key = `${p.kind}:${p.variant}`;
+    let s = extSprites.get(key);
+    if (!s) {
+      s = sprite(art.rows, art.pal ?? FURN_PAL);
+      extSprites.set(key, s);
+    }
+    const { sx, sy } = project(p.x + p.w / 2, p.y + p.h / 2);
+    g.drawImage(bake(s, false), Math.round(sx - art.ax), Math.round(sy - art.ay));
+  }
+}
+
+/**
+ * The grounds, baked at base scale on a canvas `EXT_PX` larger than the room box on each side (base point (0, 0) is
+ * at (EXT_PX, EXT_PX)). `back` holds the ground and the props behind the walls (drawn before the room); `front` the
+ * props on the open sides (drawn after everything in the room, which is always behind them).
+ */
+function bakeGrounds(): { back: HTMLCanvasElement; front: HTMLCanvasElement } {
+  const W = ROOM_W + EXT_PX * 2, H = ROOM_H + EXT_PX * 2;
+  const back = offscreen(W, H), front = offscreen(W, H);
+  back.g.fillStyle = GRASS_FILL;
+  back.g.fillRect(0, 0, W, H);
+  back.g.translate(EXT_PX, EXT_PX);
+  front.g.translate(EXT_PX, EXT_PX);
+  const span = Math.ceil((ROOM_W + ROOM_H) / 16) + EXT_TILES * 2;
+  for (let y = -span; y < GRID_H + span; y++) for (let x = -span; x < GRID_W + span; x++) {
+    const { sx, sy } = project(x, y);
+    if (sx + 16 < -EXT_PX || sx - 16 > ROOM_W + EXT_PX || sy + 16 < -EXT_PX || sy > ROOM_H + EXT_PX) continue;
+    const gk = groundAt(x, y, GRID_W, GRID_H);
+    if (!gk) continue;
+    const t = groundTile(gk.kind, x, y, gk.line);
+    let s = groundSprites.get(t);
+    if (!s) {
+      s = sprite(t.rows, t.pal);
+      groundSprites.set(t, s);
+    }
+    back.g.drawImage(bake(s, false), sx - 16, sy);
+  }
+  drawExteriorProps(back.g, EXT_PROPS.filter((p) => p.x < GRID_W && p.y < GRID_H));
+  drawExteriorProps(front.g, EXT_PROPS.filter((p) => p.x >= GRID_W || p.y >= GRID_H));
+  return { back: back.canvas, front: front.canvas };
 }
 
 /** Evening tint: the night colour mixed toward white by `brightness`. */
@@ -708,6 +789,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
   const opts: RendererOptions = { ...initial };
   const cam: Camera = { cx: ROOM_W / 2, cy: ROOM_H / 2, zoom: 0 };
   let staticLayer: HTMLCanvasElement | undefined;
+  let grounds: { back: HTMLCanvasElement; front: HTMLCanvasElement } | undefined;
   let ledRate = 0.6;
   let displays: Displays = {};
   let pools: { brightness: number; canvas: HTMLCanvasElement } | undefined;
@@ -757,12 +839,12 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
     if (cam.zoom > 0) return Math.min(MAX_ZOOM, Math.max(lo, cam.zoom));
     return Math.min(MAX_ZOOM, Math.max(lo, Math.ceil(canvas.width / ROOM_W)));
   };
-  /** Keeps the view inside the room (centred on an axis where the room is smaller than the view). */
+  /**
+   * Keeps the view centre over the room box (the grounds outside fill the rest). It used to centre the room whenever it
+   * fit the view, which made a drag do nothing at the default zoom; now a drag always pans.
+   */
   const clampCam = (): void => {
-    const scale = scaleNow();
-    const hx = canvas.width / 2 / scale, hy = canvas.height / 2 / scale;
-    cam.cx = ROOM_W <= hx * 2 ? ROOM_W / 2 : Math.min(ROOM_W - hx, Math.max(hx, cam.cx));
-    cam.cy = ROOM_H <= hy * 2 ? ROOM_H / 2 : Math.min(ROOM_H - hy, Math.max(hy, cam.cy));
+    Object.assign(cam, clampCamera(cam));
   };
   const origin = (scale: number): { ox: number; oy: number } => ({
     ox: Math.round(canvas.width / 2 - cam.cx * scale),
@@ -777,7 +859,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       const { ox, oy } = origin(scale);
       g.setTransform(1, 0, 0, 1, 0, 0);
       g.imageSmoothingEnabled = false;
-      g.fillStyle = FLOOR_DARKEST;
+      g.fillStyle = GRASS_FILL;
       g.fillRect(0, 0, W, H);
       g.setTransform(scale, 0, 0, scale, ox, oy);
 
@@ -787,6 +869,12 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
         sx >= vx0 - 100 && sx <= vx1 + 100 && sy >= vy0 - 40 && sy <= vy1 + 150;
       const cx0 = Math.max(0, Math.floor(vx0)), cy0 = Math.max(0, Math.floor(vy0));
       const cx1 = Math.min(ROOM_W, Math.ceil(vx1)), cy1 = Math.min(ROOM_H, Math.ceil(vy1));
+      // the grounds: visible part of the world rect (room box plus EXT_PX on each side)
+      grounds ??= bakeGrounds();
+      const gx0 = Math.max(-EXT_PX, Math.floor(vx0)), gy0 = Math.max(-EXT_PX, Math.floor(vy0));
+      const gx1 = Math.min(ROOM_W + EXT_PX, Math.ceil(vx1)), gy1 = Math.min(ROOM_H + EXT_PX, Math.ceil(vy1));
+      const groundsIn = gx1 > gx0 && gy1 > gy0;
+      if (groundsIn) g.drawImage(grounds.back, gx0 + EXT_PX, gy0 + EXT_PX, gx1 - gx0, gy1 - gy0, gx0, gy0, gx1 - gx0, gy1 - gy0);
       staticLayer ??= bakeStatic();
       if (cx1 > cx0 && cy1 > cy0) g.drawImage(staticLayer, cx0, cy0, cx1 - cx0, cy1 - cy0, cx0, cy0, cx1 - cx0, cy1 - cy0);
 
@@ -804,6 +892,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       } finally {
         sink = null;
       }
+      if (groundsIn) g.drawImage(grounds.front, gx0 + EXT_PX, gy0 + EXT_PX, gx1 - gx0, gy1 - gy0, gx0, gy0, gx1 - gx0, gy1 - gy0);
       hits = rects;
       if (hoverId !== undefined) {
         const word = accentWord(now);
