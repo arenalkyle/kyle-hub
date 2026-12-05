@@ -11,6 +11,29 @@ Decisions are in [ADR-0015](../adr/0015-backdrop-scenes.md); phases in [PHASES.m
 
 ## Room map
 
+The room is two layers plus a derived mask (`src/core/domain/office/layout.ts`, `buildLayout(spec)`):
+
+1. **Floor layer**: an ASCII grid of floor materials, one glyph per tile. Each material has 3 tile variants picked by a deterministic hash of `(x, y)` (`floorVariant`).
+
+   | Glyph | Material |
+   |---|---|
+   | `.` | wood planks |
+   | `c` | lounge carpet |
+   | `t` | kitchenette tile |
+   | `b` | boss-office dark wood |
+   | `r` | rug (decal area) |
+
+2. **Placement list**: typed objects `{ kind, x, y, w, h, facing }`; the footprint is `x..x+w-1`, `y..y+h-1`. Kinds: `plant bookshelf filing server cooler door bossDesk bossSeat drop desk chair stool standingDesk` plus v2 kinds (`sofa beanBag coffeeTable tv pingPong arcade foosball vending coffeeMachine fridge whiteboard reception rug`, placeholder art until phase 24).
+3. **Blocked mask** (derived): every tile of every placement is blocked except `door`, `drop`, `chair`, `stool` and `rug`; plus the `sealed` rects; plus everything outside the grid.
+
+Also derived: `zones` (`boss open lounge games kitchen entrance`, `zoneAt(x, y)`), `desks`, `standing`, `pois` (access tile = walkable tile on the `+y` side of an item, facing `NE`; kinds `bookshelf filing server cooler vending coffee fridge`), `loungeSeats` (one per `sofa`/`beanBag` tile, with the direction the sitter faces), `pingPong` (table rect and the two player tiles at its ends), `plantSpots`, `furniture` (per-tile expansion of the placements, for the renderer).
+
+### Desk facing
+
+A `desk` placement is 2x1 with `facing: "NE" | "SW"`. `NE`: the seat is south of the desk (`(x, y + 1)`), the stool at `(x + 1, y + 1)`, and the sitter faces `NE`. `SW`: seat at `(x, y - 1)`, stool at `(x + 1, y - 1)`, sitter faces `SW`. `chair` and `stool` placements are derived from each desk. A pod of 2 is a `SW` desk on row `y` stacked on a `NE` desk on row `y + 1` (monitors meet in the middle); a pod of 4 is two such pairs side by side. `Desk` carries `facing`, `seatDir`, `seat` and `stool`; the sim takes the seat direction from `seatDir`.
+
+### Current room (32x20, to be replaced by the 56x40 map in 23.2)
+
 ```
     x 01234567890123456789012345678901
 y0    PKKKK.FF..P.....D.....P.RRRR.W.P
@@ -35,33 +58,17 @@ y18   ................................
 y19   P.......P.......P.......P......P
 ```
 
-Legend (blocked = not walkable):
-
-| Char | Meaning | Blocked |
-|---|---|---|
-| `.` | floor | no |
-| `P` | plant | yes |
-| `K` | bookshelf (against back wall) | yes |
-| `F` | filing cabinet | yes |
-| `R` | server rack (LEDs blink) | yes |
-| `W` | water cooler | yes |
-| `D` | door tile (opening in the `y = 0` wall); characters spawn at `(16, -1)` and step onto it | no |
-| `B` | boss desk (one 1x3 desk along x = 2, y = 1..3, big monitor, nameplate, paper stack) | yes |
-| `b` | boss seat; boss faces `SE` | no (never pathed through: treat as blocked for others) |
-| `M` | paper drop point; a deliverer stands here facing `NW` | no |
-| `d` | worker desk (each `dd` pair is one 2-tile desk with one monitor facing the seat) | yes |
-| `w` | worker seat (chair); sits facing `NE` (toward the desk) | no |
-| `i` | intern stool, beside a worker seat; faces `NE` | no |
-| `s` | standing desk (overflow); stand at the tile `+x` of it (`(1, y)`), facing `NW` | yes |
+This picture is documentation of the placements in `currentOffice()` (plants `P`, bookshelves `K` as one 4x1, filing `F` 2x1, servers `R` 4x1, cooler `W`, door `D`, boss desk `B` 1x3 at `(2, 1)`, boss seat `b`, drop `M`, `dd` desks facing `NE` with `w` chair and `i` stool derived, standing desks `s`). Floor: boss wood at `x 0..4, y 1..3`, kitchen tile at `x 28..30, y 1..2`, wood elsewhere.
 
 - Desks in reading order (rows `y = 6, 11, 16`, columns `x = 8, 13, 18, 23, 28`) are worker desks 0..14. Seat of desk `(x, y)` is `(x, y + 1)`; its intern stool is `(x + 1, y + 1)`.
 - Standing slots 0..7: desks `(0, 6..13)`, stand tiles `(1, 6..13)`. Floor overflow stands in `x = 2..5, y = 4..14`.
-- Points of interest (access tile = the walkable tile on the `+y` side of the item, facing `NE`): bookshelves `(1,1) (3,1) (4,1)`, filing `(6,1) (7,1)`, servers `(24,1) .. (27,1)`, cooler `(29,1)`. Plants are decoration only.
+- Points of interest: bookshelves `(3,1) (4,1)` (the access tile `(1,1)` is sealed), filing `(6,1) (7,1)`, servers `(24,1) .. (27,1)`, cooler `(29,1)`. Plants are decoration only.
+- **Boss office**: the boss sits at `(1, 2)`; the rect `x 0..1, y 1..3` behind the desk is `sealed` (blocked for pathing). The only reachable tile is the drop point `(3, 2)` in front of the desk; deliverers path to it and back out. Tests: no walkable tile behind the boss desk (flood fill from the drop point), and the sim never steps there while wandering or delivering.
 - Walls get a couple of windows and a wall clock (decoration).
 
 ## Domain (`src/core/domain/office/`, pure, no DOM)
 
-- `layout.ts`: parses the map string above into `{ width, height, blocked(x,y), seats, stools, standing, pois, door, drop, bossSeat, furniture[] }`. Tests pin counts (8 desks, 8 stools, 5 standing, etc.).
+- `layout.ts`: `buildLayout(spec)` turns a floor map plus placement list into `Layout` (see "Room map"). Tests pin counts, the boss-office seal and the multi-tile/facing rules.
 - `path.ts`: 4-neighbour A* over walkable tiles; returns tile list; deterministic tie-breaking. Start/end may be on a seat/stool tile even if others treat it as blocked.
 - `appearance.ts`: `appearanceOf(id: string, paneColor?: string)` -> `{ outfit: 0..7, skin: 0..4, hairStyle: 0..3, hairColor: 0..5, shirt?: string }` via a stable string hash (FNV-1a). `shirt` = pane colour when given.
   - Outfits: 0 hoodie, 1 flannel, 2 sweater vest + shirt, 3 lab coat, 4 t-shirt + jeans, 5 polo + khakis, 6 cardigan, 7 overalls. Boss is separate: navy suit, white shirt, red tie.

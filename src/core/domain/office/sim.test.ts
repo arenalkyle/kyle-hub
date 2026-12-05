@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { OFFICE_LAYOUT } from "./layout";
 import { OfficeSim, type CharacterView, type OfficeOptions } from "./sim";
 
 /** Drives the sim with 100 ms ticks on a fake clock. */
@@ -181,6 +182,23 @@ describe("OfficeSim trips and wandering", () => {
       if (!at(one(idle.sim, "b"), 8.5, 7.5)) left = true;
     }
     expect(left).toBe(true);
+  });
+});
+
+describe("OfficeSim boss office", () => {
+  it("never steps behind the boss desk while wandering or delivering", () => {
+    const { bossDesk: b } = OFFICE_LAYOUT;
+    const behind = (c: CharacterView): boolean => c.x < b.x && c.y >= b.y && c.y < b.y + b.h;
+    const h = harness();
+    for (let i = 0; i < 6; i++) h.sim.contextStarted({ id: `w${i}`, name: "w", seeded: true });
+    let bad = 0;
+    for (let t = 0; t < 4000; t++) {
+      h.tick(0.1);
+      if (t === 300 || t === 1500) h.sim.contextEnded({ id: `w${t === 300 ? 0 : 1}` });
+      for (const c of h.sim.snapshot().chars) if (behind(c)) bad++;
+    }
+    expect(bad).toBe(0);
+    expect(h.sim.snapshot().boss.papers).toBeGreaterThan(0);
   });
 });
 

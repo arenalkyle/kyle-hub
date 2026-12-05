@@ -1,5 +1,23 @@
-export { OFFICE_LAYOUT, OFFICE_MAP, parseLayout } from "./layout";
-export type { Desk, Dir, Furniture, FurnitureKind, Layout, Poi, PoiKind, StandingSlot } from "./layout";
+export { OFFICE_LAYOUT, buildLayout, place } from "./layout";
+export type {
+  Desk,
+  DeskFacing,
+  Dir,
+  FloorMaterial,
+  Furniture,
+  FurnitureKind,
+  Layout,
+  LayoutSpec,
+  LoungeSeat,
+  PingPongSpot,
+  Placement,
+  Poi,
+  PoiKind,
+  Rect,
+  StandingSlot,
+  Zone,
+  ZoneKind,
+} from "./layout";
 export { findPath } from "./path";
 export type { Tile } from "./path";
 export { appearanceOf, fnv1a } from "./appearance";

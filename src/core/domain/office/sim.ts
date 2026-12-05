@@ -346,7 +346,7 @@ export class OfficeSim {
 
   private workerHome(c: Character): Home {
     const desk = this.layout.desks.find((d) => this.isFree(d.seat));
-    if (desk) return { tile: desk.seat, dir: "NE", seat: { kind: "desk", index: desk.index } };
+    if (desk) return { tile: desk.seat, dir: desk.seatDir, seat: { kind: "desk", index: desk.index } };
     return this.standingHome(c);
   }
 
@@ -354,7 +354,7 @@ export class OfficeSim {
     const parent = this.attachedParent(c);
     const own = parent?.home?.seat.kind === "desk" ? this.layout.desks[parent.home.seat.index] : undefined;
     const stool = own && this.isFree(own.stool) ? own : this.layout.desks.find((d) => this.isFree(d.stool));
-    if (stool) return { tile: stool.stool, dir: "NE", seat: { kind: "stool", index: stool.index } };
+    if (stool) return { tile: stool.stool, dir: stool.seatDir, seat: { kind: "stool", index: stool.index } };
     return this.standingHome(c);
   }
 
