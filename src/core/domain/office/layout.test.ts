@@ -187,4 +187,26 @@ describe("office layout", () => {
     expect(m.pingPong[0]?.players.map((p) => p.tile)).toEqual([{ x: 7, y: 9 }, { x: 11, y: 9 }]);
     expect(m.blocked(9, 9)).toBe(true);
   });
+
+  it("fences the boss office with glass partitions and one doorway on the drop row", () => {
+    expect(L.blocked(5, 9)).toBe(true); // south partition
+    expect(L.blocked(12, 2)).toBe(true); // east partition, north of the doorway
+    expect(L.blocked(12, 7)).toBe(true); // east partition, south of the doorway
+    expect(L.blocked(12, 4)).toBe(false); // doorway
+    expect(L.blocked(12, 5)).toBe(false);
+    // the only way from the room into the boss office is the doorway
+    const seen = new Set<string>([`${L.drop.x},${L.drop.y}`]);
+    const queue = [L.drop];
+    while (queue.length > 0) {
+      const t = queue.pop() as { x: number; y: number };
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const n = { x: t.x + dx, y: t.y + dy };
+        if (L.blocked(n.x, n.y) || seen.has(`${n.x},${n.y}`)) continue;
+        seen.add(`${n.x},${n.y}`);
+        queue.push(n);
+      }
+    }
+    expect(seen.has("5,12")).toBe(true); // the lounge is reachable via the door and the room
+    expect(seen.has("13,4")).toBe(true);
+  });
 });

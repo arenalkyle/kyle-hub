@@ -1,11 +1,12 @@
 import { OfficeSim } from "../../../core/domain/office";
 import { attachCameraControls } from "./controls";
-import { createOfficeRenderer } from "./renderer";
+import { createOfficeRenderer, project } from "./renderer";
 
 /**
  * Standalone preview: runs the real sim and renderer on a scripted loop that repeats forever.
  * Query flags: `?load=48` seeds that many characters (half workers, half interns) instead of the script,
  * `?perf=1` times 120 frames and prints the average in the page title, `?dark=1` evening lighting, `?bright=0..1` evening light level, `?names=0` hides name tags.
+ * `?zoom=3&cx=<base px>&cy=<base px>` sets the initial camera (base pixels of the room), and `?tile=x,y` centres the view on a tile.
  * Drag to pan, wheel to zoom, double-click to reset the view.
  */
 const NAMES = ["MAPLE", "ORION", "NOVA", "PIXEL", "KODA", "FERN", "QUILL", "BOLT", "ZED", "ILA", "RUNE", "TOFU"];
@@ -67,6 +68,16 @@ function start(): void {
     brightness: Number(params.get("bright") ?? 0.6),
   });
   attachCameraControls(canvas, renderer);
+  const zoom = Number(params.get("zoom"));
+  const tile = (params.get("tile") ?? "").split(",").map(Number);
+  const focus = tile.length === 2 && tile.every(Number.isFinite) ? project(tile[0] as number, tile[1] as number) : undefined;
+  if (zoom > 0) {
+    renderer.setCamera({
+      zoom,
+      cx: focus?.sx ?? (Number(params.get("cx")) || undefined),
+      cy: focus?.sy ?? (Number(params.get("cy")) || undefined),
+    } as Partial<import("./renderer").Camera>);
+  }
   const sim = new OfficeSim();
   const load = Math.min(48, Math.max(0, Number(params.get("load") ?? 0) || 0));
   const steps = load > 0 ? [] : script();

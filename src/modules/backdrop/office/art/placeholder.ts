@@ -1,6 +1,8 @@
-// Placeholder art for v2 furniture kinds: coloured iso boxes sized to the footprint (replaced by real art in 24.x).
-// Pure data plus one canvas painter; bitmaps are cached per (kind, footprint, wall).
+// Placeholder art for v2 furniture kinds: iso-kit boxes sized to the footprint (replaced by real art in 24.2).
+// Pure: returns ASCII rows plus a palette, so it is unit-tested without a canvas; the renderer bakes it.
 import type { FurnitureKind } from "../../../../core/domain/office";
+import { Kit, solid, type Style } from "./kit";
+import type { SpriteArt } from "./furniture";
 
 export interface PlaceholderLook {
   /** Top-face colour; the front and side faces are shaded from it. */
@@ -17,11 +19,13 @@ export interface PlaceholderLook {
   back?: { h: number; depth: number };
   /** Footprint inset in tiles (rounded objects). */
   inset?: number;
+  /** Drawn as an octagonal prism on square footprints. */
+  round?: boolean;
 }
 
 export const PLACEHOLDER_LOOKS: Partial<Record<FurnitureKind, PlaceholderLook>> = {
   sofa: { color: "#8b5a7a", h: 11, back: { h: 24, depth: 0.28 }, inset: 0.04 },
-  beanBag: { color: "#d9822b", h: 12, inset: 0.12 },
+  beanBag: { color: "#d9822b", h: 12, inset: 0.12, round: true },
   coffeeTable: { color: "#8a6a45", h: 9, inset: 0.08 },
   tv: { color: "#2a2d33", h: 34, screen: "#4d8fd0", thin: 0.16 },
   pingPong: { color: "#2f7d5b", h: 14, inset: 0.04 },
@@ -39,53 +43,48 @@ export const PLACEHOLDER_LOOKS: Partial<Record<FurnitureKind, PlaceholderLook>> 
   tower: { color: "#cfc7a8", h: 24, inset: 0.24 },
 };
 
-const shade = (hex: string, k: number): string => {
-  const n = parseInt(hex.slice(1), 16);
-  const ch = (v: number): string => Math.min(255, Math.round(v * k)).toString(16).padStart(2, "0");
-  return `#${ch((n >> 16) & 255)}${ch((n >> 8) & 255)}${ch(n & 255)}`;
-};
+const PAD = 4;
 
-export interface PlaceholderBitmap {
-  canvas: HTMLCanvasElement;
-  /** Pixel of the footprint centre at floor level. */
-  ax: number;
-  ay: number;
+/** Glass partition: a metal base rail, posts every tile and a top rail; the panes stay open so the room behind shows. */
+function partitionKit(w: number, h: number): Kit {
+  const span = w + h;
+  const total = 34;
+  const k = new Kit(span * 16 + PAD * 2, span * 8 + total + PAD * 2, Math.round((span / 2) * 16) + PAD, Math.round((span / 2) * 8) + total + PAD);
+  const alongU = w >= h;
+  const frame: Style = solid("#8a949f");
+  const glass = "#cfe9f2";
+  const len = alongU ? w : h;
+  const a = -len / 2;
+  const t = 0.05;
+  const seg = (s0: number, s1: number, z0: number, z1: number, st: Style | string): void => {
+    if (alongU) k.box(s0, s1, -t, t, z0, z1, st, true);
+    else k.box(-t, t, s0, s1, z0, z1, st, true);
+  };
+  seg(a, a + len, 0, 4, frame); // base rail
+  seg(a, a + len, 30, 33, frame); // top rail
+  for (let i = 0; i <= len; i++) seg(a + i - (i === len ? 0.08 : 0), a + i + (i === 0 ? 0.08 : 0), 4, 30, frame);
+  // a few glints on the panes (opaque pixels, no alpha)
+  for (let i = 0; i < len; i++) {
+    const c = a + i + 0.5;
+    const u = alongU ? c : 0, v = alongU ? 0 : c;
+    k.dot(u - 0.12, v - 0.12, 22, glass);
+    k.dot(u - 0.08, v - 0.08, 20, glass);
+  }
+  return k;
 }
 
-const cache = new Map<string, PlaceholderBitmap>();
-
-/** Bitmap of a placeholder for `kind` on a `w` x `h` footprint; undefined when the kind has no placeholder look. */
-export function placeholderBitmap(kind: FurnitureKind, w: number, h: number, wall: boolean): PlaceholderBitmap | undefined {
+/** Art for a placeholder of `kind` on a `w` x `h` footprint; undefined when the kind has none. */
+export function placeholderArt(kind: FurnitureKind, w: number, h: number, wall: boolean): SpriteArt | undefined {
+  if (kind === "partition") {
+    const k = partitionKit(w, h);
+    return k.art();
+  }
   const look = PLACEHOLDER_LOOKS[kind];
   if (!look) return undefined;
-  const key = `${kind}:${w}x${h}:${wall ? 1 : 0}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
   const lift = wall ? look.wallZ ?? 0 : 0;
   const total = look.h + lift + (look.back?.h ?? 0);
-  const ax = Math.round(((w + h) / 2) * 16) + 3;
-  const ay = Math.round(((w + h) / 2) * 8) + total + 3;
-  const canvas = document.createElement("canvas");
-  canvas.width = ax + Math.round(((w + h) / 2) * 16) + 3;
-  canvas.height = ay + Math.round(((w + h) / 2) * 8) + 3;
-  const g = canvas.getContext("2d");
-  if (!g) throw new Error("2d context unavailable");
-  const pt = (u: number, v: number, z: number): [number, number] => [ax + (u - v) * 16, ay + (u + v) * 8 - z];
-  const quad = (pts: Array<[number, number]>, fill: string): void => {
-    g.beginPath();
-    pts.forEach(([x, y], i) => (i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)));
-    g.closePath();
-    g.fillStyle = fill;
-    g.fill();
-    g.strokeStyle = "rgba(30,20,14,0.55)";
-    g.lineWidth = 1;
-    g.stroke();
-  };
-  const box = (u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, c: string): void => {
-    quad([pt(u0, v1, z1), pt(u1, v1, z1), pt(u1, v1, z0), pt(u0, v1, z0)], shade(c, 0.82));
-    quad([pt(u1, v0, z1), pt(u1, v1, z1), pt(u1, v1, z0), pt(u1, v0, z0)], shade(c, 0.64));
-    quad([pt(u0, v0, z1), pt(u1, v0, z1), pt(u1, v1, z1), pt(u0, v1, z1)], c);
-  };
+  const span = w + h;
+  const k = new Kit(span * 16 + PAD * 2, span * 8 + total + PAD * 2, Math.round((span / 2) * 16) + PAD, Math.round((span / 2) * 8) + total + PAD);
   const ins = look.inset ?? 0;
   const u0 = -w / 2 + ins, u1 = w / 2 - ins;
   let v0 = -h / 2 + ins, v1 = h / 2 - ins;
@@ -94,15 +93,16 @@ export function placeholderBitmap(kind: FurnitureKind, w: number, h: number, wal
     v1 = v0 + look.thin;
   }
   const z0 = lift, z1 = lift + look.h;
-  box(u0, u1, v0, v1, z0, z1, look.color);
-  if (look.back) box(u0, u1, v0, v0 + look.back.depth, z1, z1 + look.back.h, shade(look.color, 0.92));
+  if (look.round && w === h) {
+    k.prism(0, 0, Math.min(u1 - u0, v1 - v0) / 2, z0, z1, solid(look.color), true);
+  } else {
+    k.box(u0, u1, v0, v1, z0, z1, solid(look.color), true);
+  }
+  if (look.back) k.box(u0, u1, v0, v0 + look.back.depth, z1, z1 + look.back.h, solid(look.color), true);
   if (look.screen) {
     const zh = z1 - z0;
     const sz0 = z0 + zh * 0.2, sz1 = z1 - zh * 0.12;
-    const su0 = u0 + (u1 - u0) * 0.1, su1 = u1 - (u1 - u0) * 0.1;
-    quad([pt(su0, v1, sz1), pt(su1, v1, sz1), pt(su1, v1, sz0), pt(su0, v1, sz0)], look.screen);
+    k.face(u0 + (u1 - u0) * 0.1, u1 - (u1 - u0) * 0.1, v1, sz0, sz1, look.screen);
   }
-  const out = { canvas, ax, ay };
-  cache.set(key, out);
-  return out;
+  return k.art();
 }

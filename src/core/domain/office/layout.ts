@@ -36,7 +36,8 @@ export type FurnitureKind =
   | "printer"
   | "crt"
   | "tower"
-  | "corkBoard";
+  | "corkBoard"
+  | "partition";
 
 /** A multi-tile object: footprint `x..x+w-1`, `y..y+h-1`. */
 export interface Placement {
@@ -347,8 +348,12 @@ function bigOffice(): LayoutSpec {
     place("plant", 0, 0),
     place("plant", 11, 0),
     place("plant", 11, 8),
-    place("plant", 10, 4),
+    place("plant", 10, 2),
     place("sofa", 7, 7, 3, 1, "NE"),
+    // glass partitions: south wall and east wall with a doorway on the drop row (y 4..5)
+    place("partition", 0, 9, 12, 1),
+    place("partition", 12, 1, 1, 3),
+    place("partition", 12, 6, 1, 4),
     // back wall: whiteboard, cork board, filing, plants, entrance, server closet
     place("whiteboard", 14, 0, 4, 1),
     place("corkBoard", 19, 0, 2, 1),

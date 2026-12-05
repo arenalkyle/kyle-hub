@@ -1,165 +1,141 @@
-// Worker desks drawn from iso boxes instead of hand-typed rows, so variants stay cheap.
-// Output uses FURN_PAL slots. Footprint: 2 tiles along x, 1 along y; the seat is on the +y side.
+// Worker desks built from the iso prop kit so variants and both facings stay cheap.
+// Footprint: 2 tiles along x, 1 along y. A "NE" desk has its seat on the +y side and the screen faces the camera;
+// a "SW" desk is the same desk turned 180 degrees: its seat is on the -y side and the camera sees the back of the monitor.
+import { Kit, type Style } from "./kit";
 import type { SpriteArt } from "./furniture";
-
-/** Floor point (u, v in tiles from the footprint centre, z in px up) to sprite pixels. */
-interface Pt { x: number; y: number }
-type Grid = string[][];
 
 const W = 64;
 const H = 80;
 const AX = 32;
 const AY = 60;
 
-const proj = (u: number, v: number, z: number): Pt => ({ x: AX + (u - v) * 16, y: AY + (u + v) * 8 - z });
-
-function inside(poly: readonly Pt[], px: number, py: number): boolean {
-  let pos = false, neg = false;
-  for (let i = 0; i < poly.length; i++) {
-    const a = poly[i] as Pt;
-    const b = poly[(i + 1) % poly.length] as Pt;
-    const c = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
-    if (c > 1e-6) pos = true;
-    else if (c < -1e-6) neg = true;
-    if (pos && neg) return false;
-  }
-  return true;
-}
-
-function fill(g: Grid, poly: readonly Pt[], ch: string, mask?: boolean[]): void {
-  const xs = poly.map((p) => p.x), ys = poly.map((p) => p.y);
-  const x0 = Math.max(0, Math.floor(Math.min(...xs))), x1 = Math.min(W - 1, Math.ceil(Math.max(...xs)));
-  const y0 = Math.max(0, Math.floor(Math.min(...ys))), y1 = Math.min(H - 1, Math.ceil(Math.max(...ys)));
-  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
-    if (!inside(poly, x + 0.5, y + 0.5)) continue;
-    (g[y] as string[])[x] = ch;
-    if (mask) mask[y * W + x] = true;
-  }
-}
-
-interface BoxStyle { top: string; front: string; side: string; outline?: boolean }
-
-/** Axis-aligned box: draws the three faces the camera sees (top, +v front, +u side). */
-function box(g: Grid, u0: number, u1: number, v0: number, v1: number, z0: number, z1: number, s: BoxStyle): void {
-  const mask = s.outline ? new Array<boolean>(W * H).fill(false) : undefined;
-  fill(g, [proj(u0, v1, z1), proj(u1, v1, z1), proj(u1, v1, z0), proj(u0, v1, z0)], s.front, mask);
-  fill(g, [proj(u1, v0, z1), proj(u1, v1, z1), proj(u1, v1, z0), proj(u1, v0, z0)], s.side, mask);
-  fill(g, [proj(u0, v0, z1), proj(u1, v0, z1), proj(u1, v1, z1), proj(u0, v1, z1)], s.top, mask);
-  if (mask) {
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (!mask[y * W + x]) continue;
-      const edge = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !mask[(y + (dy ?? 0)) * W + x + (dx ?? 0)]);
-      if (edge) (g[y] as string[])[x] = "o";
-    }
-  }
-}
-
-/** Flat quad on the +v plane (screen contents, drawer fronts). */
-function face(g: Grid, u0: number, u1: number, v: number, z0: number, z1: number, ch: string): void {
-  fill(g, [proj(u0, v, z1), proj(u1, v, z1), proj(u1, v, z0), proj(u0, v, z0)], ch);
-}
-
-/** One-pixel line on the +v plane from u0 to u1 at height z. */
-function line(g: Grid, u0: number, u1: number, v: number, z: number, ch: string): void {
-  face(g, u0, u1, v, z, z + 1, ch);
-}
-
 export type ScreenState = "a" | "b" | "off";
+export type DeskSide = "NE" | "SW";
 
-const WOOD = { top: "a", front: "b", side: "c" } as const;
-const METAL = { top: "T", front: "U", side: "V" } as const;
+const WOOD: Style = { top: "a", front: "b", side: "c" };
+const METAL: Style = { top: "T", front: "U", side: "V" };
+const FABRIC: Style = { top: "#7d94a8", front: "#667c90", side: "#52667a" };
 
 /** Decoration at the left end of the desk, by variant. */
-function leftProp(g: Grid, variant: number): void {
+function leftProp(k: Kit, variant: number): void {
   switch (variant % 3) {
     case 0: // potted plant
-      box(g, -0.86, -0.66, -0.36, -0.18, 18, 23, { top: "p", front: "R", side: "p" });
-      box(g, -0.92, -0.6, -0.42, -0.12, 23, 26, { top: "f", front: "F", side: "F" });
-      box(g, -0.84, -0.68, -0.34, -0.2, 26, 30, { top: "f", front: "F", side: "F" });
+      k.box(-0.86, -0.66, -0.36, -0.18, 18, 23, { top: "p", front: "R", side: "p" });
+      k.box(-0.92, -0.6, -0.42, -0.12, 23, 26, { top: "f", front: "F", side: "F" });
+      k.box(-0.84, -0.68, -0.34, -0.2, 26, 30, { top: "f", front: "F", side: "F" });
       break;
     case 1: // paper stack
-      box(g, -0.88, -0.55, -0.1, 0.22, 18, 20, { top: "J", front: "H", side: "G" });
-      box(g, -0.84, -0.58, -0.06, 0.18, 20, 21, { top: "J", front: "H", side: "G" });
+      k.box(-0.88, -0.55, -0.1, 0.22, 18, 20, { top: "J", front: "H", side: "G" });
+      k.box(-0.84, -0.58, -0.06, 0.18, 20, 21, { top: "J", front: "H", side: "G" });
       break;
     default: // desk lamp
-      box(g, -0.86, -0.72, -0.36, -0.24, 18, 19, METAL);
-      box(g, -0.81, -0.77, -0.32, -0.28, 19, 29, METAL);
-      box(g, -0.88, -0.64, -0.38, -0.2, 28, 32, { top: "K", front: "k", side: "k" });
+      k.box(-0.86, -0.72, -0.36, -0.24, 18, 19, METAL);
+      k.box(-0.81, -0.77, -0.32, -0.28, 19, 29, METAL);
+      k.box(-0.88, -0.64, -0.38, -0.2, 28, 32, { top: "K", front: "k", side: "k" });
   }
 }
 
-const MUGS = [
+const MUGS: Style[] = [
   { top: "v", front: "r", side: "p" },
   { top: "v", front: "I", side: "Q" },
   { top: "v", front: "w", side: "H" },
-] as const;
+];
 
-function deskRows(variant: number, screen: ScreenState): string[][] {
-  const g: Grid = Array.from({ length: H }, () => new Array<string>(W).fill("."));
-  // legs at the back left and front left; the right end stands on a drawer pedestal
-  box(g, -0.92, -0.82, -0.42, -0.32, 0, 15, METAL);
-  box(g, -0.92, -0.82, 0.32, 0.42, 0, 15, METAL);
-  box(g, -0.9, -0.84, -0.32, 0.32, 9, 10, METAL);
-  box(g, 0.42, 0.9, -0.4, 0.38, 0, 15, { top: "b", front: "b", side: "c" });
-  for (const z of [3, 8, 13]) line(g, 0.46, 0.86, 0.38, z, "c");
-  for (const z of [5, 10]) line(g, 0.6, 0.72, 0.38, z, "K");
-  // top with a lighter front lip
-  box(g, -0.98, 0.98, -0.46, 0.46, 15, 18, WOOD);
-  line(g, -0.98, 0.98, 0.46, 17, "w");
-  // monitor: foot, neck, body, then the screen face toward the seat
-  box(g, -0.14, 0.14, -0.36, -0.2, 18, 19, METAL);
-  box(g, -0.04, 0.04, -0.32, -0.26, 19, 25, METAL);
-  box(g, -0.5, 0.5, -0.32, -0.26, 23, 41, { top: "T", front: "U", side: "T", outline: true });
+interface Item {
+  /** Depth of the item's centre in object space (u + v); sorted per facing so overlaps draw back to front. */
+  depth: number;
+  draw(): void;
+}
+
+function monitor(k: Kit, screen: ScreenState): void {
   const sv = -0.26;
+  k.box(-0.14, 0.14, -0.36, -0.2, 18, 19, METAL);
+  k.box(-0.04, 0.04, -0.32, -0.26, 19, 25, METAL);
+  if (k.turn === 2) {
+    // back of the monitor: rear housing, vents, a status LED
+    k.box(-0.5, 0.5, -0.32, -0.26, 23, 41, { top: "T", front: "U", side: "T" }, true);
+    k.box(-0.3, 0.3, -0.42, -0.32, 25, 38, { top: "T", front: "T", side: "U" }, true);
+    for (const z of [28, 31, 34]) k.line(-0.22, 0.22, -0.42, z, "V", -1);
+    k.dot(0.42, -0.32, 26, screen === "a" ? "g" : screen === "b" ? "y" : "V");
+    return;
+  }
+  k.box(-0.5, 0.5, -0.32, -0.26, 23, 41, { top: "T", front: "U", side: "T" }, true);
   if (screen === "off") {
-    face(g, -0.44, 0.44, sv, 25, 39, "V");
-    line(g, 0.2, 0.36, sv, 36, "A");
+    k.face(-0.44, 0.44, sv, 25, 39, "V");
+    k.line(0.2, 0.36, sv, 36, "A");
   } else {
-    face(g, -0.44, 0.44, sv, 25, 39, "x");
+    k.face(-0.44, 0.44, sv, 25, 39, "x");
     const lines: Array<[number, number, string]> = screen === "a"
       ? [[-0.38, 0.1, "l"], [-0.3, 0.3, "g"], [-0.3, -0.02, "y"], [-0.38, 0.22, "l"], [-0.22, 0.38, "Q"]]
       : [[-0.38, 0.18, "l"], [-0.3, 0.1, "g"], [-0.3, 0.26, "y"], [-0.38, -0.06, "l"], [-0.22, 0.2, "Q"]];
-    lines.forEach(([u0, u1, ch], i) => line(g, u0, u1, sv, 36 - i * 2.5, ch));
-    line(g, 0.3, 0.38, sv, 26, "g");
+    lines.forEach(([u0, u1, ch], i) => k.line(u0, u1, sv, 36 - i * 2.5, ch));
+    k.line(0.3, 0.38, sv, 26, "g");
   }
-  // keyboard, mouse, mug and the variant prop
-  box(g, -0.36, 0.24, 0.02, 0.24, 18, 19, { top: "i", front: "j", side: "h" });
-  line(g, -0.34, 0.22, 0.13, 19, "h");
-  box(g, 0.34, 0.44, 0.08, 0.2, 18, 19, { top: "J", front: "h", side: "h" });
-  const mug = MUGS[variant % MUGS.length] ?? MUGS[0];
-  box(g, 0.6, 0.72, -0.2, -0.08, 18, 23, mug);
-  leftProp(g, variant);
-  // silhouette outline
-  const solid = (x: number, y: number): boolean => (g[y]?.[x] ?? ".") !== "." && g[y]?.[x] !== "*";
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    if (solid(x, y)) continue;
-    if (solid(x + 1, y) || solid(x - 1, y) || solid(x, y + 1) || solid(x, y - 1)) (g[y] as string[])[x] = "*";
-  }
-  return g.map((r) => r.map((c) => (c === "*" ? "o" : c)));
 }
 
-/** Crops all states of one variant to a shared box so they swap without shifting. */
-function variantArt(variant: number): Record<ScreenState, SpriteArt> {
+function deskKit(variant: number, screen: ScreenState, side: DeskSide): Kit {
+  const k = new Kit(W, H, AX, AY);
+  k.turn = side === "SW" ? 2 : 0;
+  // legs at the back left and front left; the right end stands on a drawer pedestal
+  k.box(-0.92, -0.82, -0.42, -0.32, 0, 15, METAL);
+  k.box(-0.92, -0.82, 0.32, 0.42, 0, 15, METAL);
+  k.box(-0.9, -0.84, -0.32, 0.32, 9, 10, METAL);
+  if (side === "SW") {
+    // cable tray under the back edge (faces the camera on a turned desk) with a cable dropping to the floor
+    k.box(-0.6, 0.38, -0.44, -0.3, 11, 13, { top: "X", front: "T", side: "U" });
+    k.box(0.1, 0.14, -0.4, -0.36, 0, 11, "#2a2d33");
+    k.box(0.06, 0.18, -0.42, -0.34, 0, 1, "#2a2d33");
+  }
+  k.box(0.42, 0.9, -0.4, 0.38, 0, 15, { top: "b", front: "b", side: "c" });
+  for (const z of [3, 8, 13]) k.line(0.46, 0.86, 0.38, z, "c");
+  for (const z of [5, 10]) k.line(0.6, 0.72, 0.38, z, "K");
+  // the inner face of the pedestal (visible once the desk is turned)
+  for (const z of [3, 8, 13]) k.faceSide(-0.36, 0.34, 0.42, z, z + 1, "c", -1);
+  for (const z of [5, 10]) k.faceSide(-0.1, 0.1, 0.42, z, z + 1, "K", -1);
+  // top with a lighter front lip
+  k.box(-0.98, 0.98, -0.46, 0.46, 15, 18, WOOD);
+  k.line(-0.98, 0.98, 0.46, 17, "w");
+  k.line(-0.98, 0.98, -0.46, 17, "w", -1);
+  const mug = MUGS[variant % MUGS.length] ?? MUGS[0] as Style;
+  const items: Item[] = [
+    { depth: -0.28, draw: () => monitor(k, screen) },
+    {
+      depth: 0.07,
+      draw: () => {
+        k.box(-0.36, 0.24, 0.02, 0.24, 18, 19, { top: "i", front: "j", side: "h" });
+        k.line(-0.34, 0.22, 0.13, 19, "h");
+        k.box(0.34, 0.44, 0.08, 0.2, 18, 19, { top: "J", front: "h", side: "h" });
+      },
+    },
+    { depth: 0.52, draw: () => k.box(0.6, 0.72, -0.2, -0.08, 18, 23, mug) },
+    { depth: -0.5, draw: () => leftProp(k, variant) },
+  ];
+  if (side === "SW") {
+    // low divider on the edge shared with the facing desk (drawn after the monitor: it stands in front of it)
+    items.push({ depth: -0.47, draw: () => k.box(-0.98, 0.98, -0.5, -0.44, 18, 27, FABRIC, true) });
+  }
+  const sign = side === "SW" ? -1 : 1;
+  items.sort((a, b) => sign * (a.depth - b.depth));
+  for (const it of items) it.draw();
+  return k;
+}
+
+/** Crops all states of one variant and side to a shared box so they swap without shifting. */
+function variantArt(variant: number, side: DeskSide): Record<ScreenState, SpriteArt> {
   const states: ScreenState[] = ["a", "b", "off"];
-  const grids = states.map((s) => deskRows(variant, s));
-  let x0 = W, x1 = -1, y0 = H, y1 = -1;
-  for (const g of grids) g.forEach((r, y) => r.forEach((c, x) => {
-    if (c === ".") return;
-    x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-  }));
-  const out = {} as Record<ScreenState, SpriteArt>;
-  states.forEach((s, i) => {
-    const g = grids[i] ?? [];
-    out[s] = { ax: AX - x0, ay: AY - y0, rows: g.slice(y0, y1 + 1).map((r) => r.slice(x0, x1 + 1).join("")) };
-  });
-  return out;
+  const kits = states.map((s) => deskKit(variant, s, side));
+  for (const k of kits) k.outlineInside();
+  const arts = Kit.crop(kits);
+  return Object.fromEntries(states.map((s, i) => [s, arts[i]])) as Record<ScreenState, SpriteArt>;
 }
 
 export const DESK_VARIANTS = 3;
 
-/** `desk<variant>_<a|b|off>`: two typing frames and the idle screen for each variant. */
+/** `desk<variant>_<a|b|off>` (seat on +y, "NE") and `deskSW<variant>_<a|b|off>` (seat on -y): two typing frames and the idle screen. */
 export const DESK_ART: Readonly<Record<string, SpriteArt>> = Object.fromEntries(
-  Array.from({ length: DESK_VARIANTS }, (_, v) => variantArt(v)).flatMap((art, v) =>
-    (Object.entries(art) as Array<[ScreenState, SpriteArt]>).map(([s, a]) => [`desk${v}_${s}`, a]),
+  (["NE", "SW"] as const).flatMap((side) =>
+    Array.from({ length: DESK_VARIANTS }, (_, v) => variantArt(v, side)).flatMap((art, v) =>
+      (Object.entries(art) as Array<[ScreenState, SpriteArt]>).map(([s, a]) => [`${side === "SW" ? "deskSW" : "desk"}${v}_${s}`, a]),
+    ),
   ),
 );

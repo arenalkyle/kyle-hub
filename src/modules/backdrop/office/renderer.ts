@@ -1,14 +1,19 @@
-import { OFFICE_LAYOUT, type FurnitureKind, type OfficeSnapshot } from "../../../core/domain/office";
+import { OFFICE_LAYOUT, type CharacterView, type Dir, type FloorMaterial, type FurnitureKind, type OfficeSnapshot } from "../../../core/domain/office";
 import { FURNITURE_ART, type SpriteArt } from "./art/furniture";
 import { DESK_VARIANTS } from "./art/deskgen";
-import { placeholderBitmap } from "./art/placeholder";
+import { floorTile } from "./art/floorgen";
+import { POSTERS, withBlinds } from "./art/walldecor";
+import { CHAIR_ART, LEATHER_SEAT_Z, SEAT_Z, type ChairKind } from "./art/chairgen";
+import { BOSS_DESK_Z } from "./art/bossgen";
+import { placeholderArt } from "./art/placeholder";
+import { drawList, footprint, pointFootprint, type DepthEntry, type DrawStep, type Footprint } from "./depth";
 import { nameTagRows, TAG_PAL } from "./art/font";
 import {
-  FLOOR_A, FLOOR_B, MAT,
+  MAT,
   WALL_LEFT, WALL_LEFT_WINDOW,
   WALL_RIGHT, WALL_RIGHT_CLOCK, WALL_RIGHT_DOOR, WALL_RIGHT_WINDOW,
 } from "./art/tiles";
-import { FLOOR_DARKEST, FLOOR_PAL, FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
+import { FLOOR_DARKEST, FURN_PAL, MAT_PAL, OUTLINE, WALL_PAL } from "./art/palette";
 import { BUBBLE_ROWS, PAPER_HELD_ROWS } from "./bubble";
 import { bake, sprite, type Palette, type Sprite } from "./pixel";
 import { characterSprite, poseFor, type View } from "./sprites";
@@ -57,8 +62,6 @@ export const CAMERA_VERSION = `2:${GRID_W}x${GRID_H}`;
 const WALL_RISE = 47;
 /** Left wall pieces are mirrored and sheared the other way: their bottom edge is 7 px lower at the outer end. */
 const LEFT_WALL_RISE = 46;
-/** The boss sits on his chair (seat about 10 px up), so his sprite is lifted to match. */
-const BOSS_SEAT_LIFT = 10;
 const BOSS_LOOK = { outfit: 0, skin: 0, hairStyle: 0, hairColor: 0 } as const;
 
 /** Iso projection of a floor point (tile units) to base pixels. */
@@ -75,20 +78,18 @@ function cachedSprite(name: string, rows: readonly string[], pal: Palette): Spri
   return s;
 }
 
-const FLOOR: Record<"a" | "b", Sprite> = {
-  a: cachedSprite("floorA", FLOOR_A, FLOOR_PAL),
-  b: cachedSprite("floorB", FLOOR_B, FLOOR_PAL),
-};
 const WALLS = {
   right: {
     plain: cachedSprite("wrPlain", WALL_RIGHT, WALL_PAL),
     window: cachedSprite("wrWindow", WALL_RIGHT_WINDOW, WALL_PAL),
+    blinds: [0.35, 0.7].map((f) => cachedSprite(`wrBlinds${f}`, withBlinds(WALL_RIGHT_WINDOW, f), WALL_PAL)),
     clock: cachedSprite("wrClock", WALL_RIGHT_CLOCK, WALL_PAL),
     door: cachedSprite("wrDoor", WALL_RIGHT_DOOR, WALL_PAL),
   },
   left: {
     plain: cachedSprite("wlPlain", WALL_LEFT, WALL_PAL),
     window: cachedSprite("wlWindow", WALL_LEFT_WINDOW, WALL_PAL),
+    blinds: [0.35, 0.7].map((f) => cachedSprite(`wlBlinds${f}`, withBlinds(WALL_LEFT_WINDOW, f), WALL_PAL)),
   },
 } as const;
 const DOORMAT = cachedSprite("doormat", MAT, MAT_PAL);
@@ -98,13 +99,17 @@ const PAPER_HELD = cachedSprite("paperHeld", PAPER_HELD_ROWS, { p: "#fbfaf4", q:
 function furnitureSprite(name: string): { s: Sprite; art: SpriteArt } {
   const art = FURNITURE_ART[name];
   if (!art) throw new Error(`office art: missing furniture ${name}`);
-  return { s: cachedSprite(`f_${name}`, art.rows, FURN_PAL), art };
+  return { s: cachedSprite(`f_${name}`, art.rows, art.pal ?? FURN_PAL), art };
+}
+
+function drawArt(g: CanvasRenderingContext2D, s: Sprite, art: SpriteArt, sx: number, sy: number, flip = false): void {
+  g.drawImage(bake(s, flip), Math.round(sx - (flip ? s.w - art.ax : art.ax)), Math.round(sy - art.ay));
 }
 
 /** Draws a prop so that its footprint-centre pixel lands on the projected point (sx, sy). */
-function drawProp(g: CanvasRenderingContext2D, name: string, sx: number, sy: number, flip = false): void {
+function drawProp(g: CanvasRenderingContext2D, name: string, sx: number, sy: number, flip = false, dy = 0): void {
   const { s, art } = furnitureSprite(name);
-  g.drawImage(bake(s, flip), Math.round(sx - (flip ? s.w - art.ax : art.ax)), Math.round(sy - art.ay));
+  drawArt(g, s, art, sx, sy + dy, flip);
 }
 
 function drawSprite(g: CanvasRenderingContext2D, s: Sprite, x: number, y: number, flip = false): void {
@@ -120,16 +125,9 @@ interface Ctx {
   seated: ReadonlySet<number>;
 }
 
-interface Entry {
-  /** Depth key: footprint centre x + y. */
-  key: number;
-  /** Tie-break at equal key: props (0) before characters (1). */
-  pri: number;
-  /** Anchor in base pixels (footprint centre at floor level), used for view culling. */
-  sx: number;
-  sy: number;
-  draw(g: CanvasRenderingContext2D, c: Ctx): void;
-}
+type G = CanvasRenderingContext2D;
+export type Entry = DepthEntry<G, Ctx>;
+export type Step = DrawStep<G, Ctx>;
 
 const tagCache = new Map<string, Sprite>();
 function nameTag(name: string): Sprite {
@@ -143,176 +141,280 @@ function nameTag(name: string): Sprite {
 const seatKey = (x: number, y: number): number => Math.floor(y) * 1000 + Math.floor(x);
 
 /** Kinds drawn per tile from hand-made sprites; everything else is a placeholder box or handled elsewhere. */
-const TILE_ART = new Set<FurnitureKind>(["plant", "bookshelf", "filing", "server", "cooler", "chair", "stool", "bossSeat", "standingDesk"]);
-/** Kinds with no draw entry of their own. */
-const NO_ENTRY = new Set<FurnitureKind>(["door", "drop", "rug", "desk", "bossDesk"]);
+const TILE_ART = new Set<FurnitureKind>(["plant", "bookshelf", "filing", "server", "cooler", "standingDesk"]);
+/** Kinds with no draw entry of their own (seats and desks are built separately). */
+const NO_ENTRY = new Set<FurnitureKind>(["door", "drop", "rug", "desk", "bossDesk", "bossSeat", "chair", "stool"]);
+/** Seated characters are lifted so their hips rest on the seat cushion. */
+export const SEAT_LIFT = 0;
+
+const placeholderSprites = new Map<string, { s: Sprite; art: SpriteArt } | null>();
+function placeholderSprite(kind: FurnitureKind, w: number, h: number, wall: boolean): { s: Sprite; art: SpriteArt } | undefined {
+  const key = `${kind}:${w}x${h}:${wall ? 1 : 0}`;
+  let hit = placeholderSprites.get(key);
+  if (hit === undefined) {
+    const art = placeholderArt(kind, w, h, wall);
+    hit = art ? { s: sprite(art.rows, art.pal ?? FURN_PAL), art } : null;
+    placeholderSprites.set(key, hit);
+  }
+  return hit ?? undefined;
+}
+
+/** A chair, stool or boss chair: back layer, then its occupant, then the front layer. */
+interface SeatDef {
+  x: number;
+  y: number;
+  kind: ChairKind;
+  dir: Dir;
+  /** Extra lift for the sitter (the boss chair is taller). */
+  lift: number;
+  sx: number;
+  sy: number;
+}
+
+function seatDefs(): SeatDef[] {
+  const out: SeatDef[] = [];
+  for (const p of OFFICE_LAYOUT.placements) {
+    const kind: ChairKind | undefined = p.kind === "chair" ? "office" : p.kind === "stool" ? "stool" : p.kind === "bossSeat" ? "leather" : undefined;
+    if (!kind) continue;
+    const { sx, sy } = project(p.x + 0.5, p.y + 0.5);
+    out.push({ x: p.x, y: p.y, kind, dir: p.facing, lift: kind === "leather" ? LEATHER_SEAT_Z - SEAT_Z : 0, sx, sy });
+  }
+  return out;
+}
 
 /**
- * Every prop entry, built once from the layout. Frame-dependent art (screens, LEDs) is resolved inside
+ * Every static prop entry, built once from the layout. Frame-dependent art (screens, LEDs) is resolved inside
  * `draw` from the context, so this list never changes. Depth order is kept (props sort with characters),
  * which is why props are entries and not part of the baked layer.
  */
-function buildPropEntries(): Entry[] {
+export function buildPropEntries(): Entry[] {
   const out: Entry[] = [];
   const L = OFFICE_LAYOUT;
+  const add = (id: string, fp: Footprint, sx: number, sy: number, draw: Step["draw"]): void => {
+    out.push({ fp, pri: 0, sx, sy, steps: [{ id, draw }] });
+  };
   for (const p of L.placements) {
     if (NO_ENTRY.has(p.kind)) continue;
     if (TILE_ART.has(p.kind)) {
       for (let y = p.y; y < p.y + p.h; y++) for (let x = p.x; x < p.x + p.w; x++) {
-        const cx = x + 0.5, cy = y + 0.5;
-        const { sx, sy } = project(cx, cy);
-        const e = (draw: Entry["draw"], key = cx + cy): void => {
-          out.push({ key, pri: 0, sx, sy, draw });
-        };
+        const { sx, sy } = project(x + 0.5, y + 0.5);
+        const fp = footprint(x, y);
+        const id = `${p.kind}@${x},${y}`;
         switch (p.kind) {
-          case "plant": e((g) => drawProp(g, "plant", sx, sy)); break;
-          case "bookshelf": e((g) => drawProp(g, "bookshelf", sx, sy)); break;
-          case "filing": e((g) => drawProp(g, "filing", sx, sy)); break;
-          case "cooler": e((g) => drawProp(g, "cooler", sx, sy)); break;
-          case "server": e((g, c) => drawProp(g, Math.floor(c.now / 500) % 2 === 0 ? "server_a" : "server_b", sx, sy)); break;
-          case "chair":
-            // SW-facing seats show the front of the chair (mirrored); real back/front art comes in 24.x
-            e((g) => (p.facing === "SW" ? drawProp(g, "chair_SE", sx, sy, true) : drawProp(g, "chair_NE", sx, sy)));
+          case "plant": case "bookshelf": case "filing": case "cooler":
+            add(id, fp, sx, sy, (g) => drawProp(g, p.kind, sx, sy));
             break;
-          case "stool": e((g) => drawProp(g, "stool", sx, sy)); break;
-          case "bossSeat": e((g) => drawProp(g, "chair_SE", sx, sy)); break;
-          case "standingDesk": {
-            const p2 = project(x + 0.5, y + 0.5);
-            out.push({
-              key: x + y + 1,
-              pri: 0,
-              sx: p2.sx,
-              sy: p2.sy,
-              draw: (g, c) => {
-                const on = c.seated.has(seatKey(x + 1, y));
-                drawProp(g, on ? (c.flickerA ? "standing_a" : "standing_b") : "standing_off", p2.sx, p2.sy);
-              },
+          case "server":
+            add(id, fp, sx, sy, (g, c) => drawProp(g, Math.floor(c.now / 500) % 2 === 0 ? "server_a" : "server_b", sx, sy));
+            break;
+          case "standingDesk":
+            add(id, fp, sx, sy, (g, c) => {
+              const on = c.seated.has(seatKey(x + 1, y));
+              drawProp(g, on ? (c.flickerA ? "standing_a" : "standing_b") : "standing_off", sx, sy);
             });
             break;
-          }
           default: break;
         }
       }
       continue;
     }
-    const bm = placeholderBitmap(p.kind, p.w, p.h, p.y === 0);
-    if (!bm) continue;
-    const cx = p.x + p.w / 2, cy = p.y + p.h / 2;
-    const { sx, sy } = project(cx, cy);
-    out.push({
-      key: cx + cy,
-      pri: 0,
-      sx,
-      sy,
-      draw: (g) => g.drawImage(bm.canvas, Math.round(sx - bm.ax), Math.round(sy - bm.ay)),
-    });
+    const ph = placeholderSprite(p.kind, p.w, p.h, p.y === 0);
+    if (!ph) continue;
+    const { sx, sy } = project(p.x + p.w / 2, p.y + p.h / 2);
+    add(`${p.kind}@${p.x},${p.y}`, footprint(p.x, p.y, p.w, p.h), sx, sy, (g) => drawArt(g, ph.s, ph.art, sx, sy));
   }
   for (const d of L.desks) {
     const p = project(d.desk.x + 1, d.desk.y + 0.5);
-    out.push({
-      key: d.desk.x + d.desk.y + 1.5,
-      pri: 0,
-      sx: p.sx,
-      sy: p.sy,
-      draw: (g, c) => {
-        const state = c.seated.has(seatKey(d.seat.x, d.seat.y)) ? (c.flickerA ? "a" : "b") : "off";
-        drawProp(g, `desk${d.index % DESK_VARIANTS}_${state}`, p.sx, p.sy);
-      },
+    const base = `${d.facing === "SW" ? "deskSW" : "desk"}${d.index % DESK_VARIANTS}`;
+    add(`desk@${d.desk.x},${d.desk.y}`, footprint(d.desk.x, d.desk.y, 2, 1), p.sx, p.sy, (g, c) => {
+      const state = c.seated.has(seatKey(d.seat.x, d.seat.y)) ? (c.flickerA ? "a" : "b") : "off";
+      drawProp(g, `${base}_${state}`, p.sx, p.sy);
     });
   }
   const bd = L.bossDesk;
   const boss = project(bd.x + bd.w / 2, bd.y + bd.h / 2);
-  out.push({
-    key: bd.x + bd.w / 2 + bd.y + bd.h / 2,
-    pri: 0,
-    sx: boss.sx,
-    sy: boss.sy,
-    draw: (g, c) => {
-      const name = c.snap.boss.pose === "receive" || c.flickerA ? "bossDesk_a" : "bossDesk_b";
-      drawProp(g, name, boss.sx, boss.sy);
-      if (c.snap.boss.papers > 0) drawProp(g, `papers_${Math.min(c.snap.boss.papers, 12)}`, boss.sx, boss.sy);
-    },
+  add("bossDesk", footprint(bd.x, bd.y, bd.w, bd.h), boss.sx, boss.sy, (g, c) => {
+    drawProp(g, c.snap.boss.pose === "receive" || c.flickerA ? "bossDesk_a" : "bossDesk_b", boss.sx, boss.sy);
+    if (c.snap.boss.papers > 0) drawProp(g, `papers_${Math.min(c.snap.boss.papers, 12)}`, boss.sx, boss.sy, false, BOSS_PAPER_DY);
   });
+  // the return of the L: two tiles west of the desk's south end (inside the sealed area)
+  const ret = project(bd.x - 1, bd.y + bd.h - 0.5);
+  add("bossReturn", footprint(bd.x - 2, bd.y + bd.h - 1, 2, 1), ret.sx, ret.sy, (g) => drawProp(g, "bossReturn", ret.sx, ret.sy));
   return out;
 }
 
-function charEntries(snap: OfficeSnapshot, now: number): Entry[] {
-  const out: Entry[] = [];
-  for (const c of snap.chars) {
-    const { sx, sy } = project(c.x, c.y);
-    const { view, flip } = poseFor(c.dir);
-    const s = characterSprite(c.role, c.look, view, c.pose, c.frame);
-    const bob = c.pose === "walk" && c.frame % 2 === 1 ? -1 : 0;
-    const x = sx - Math.floor(s.w / 2);
-    const y = sy - s.h + 2 + bob;
-    out.push({
-      key: c.x + c.y,
-      pri: 1,
-      sx,
-      sy,
+/** Papers sit on the desk top (the old art had them at height 7). */
+const BOSS_PAPER_DY = -(BOSS_DESK_Z - 7);
+
+function charStep(c: CharacterView, lift: number): { step: Step; fp: Footprint; sx: number; sy: number } {
+  const { sx, sy } = project(c.x, c.y);
+  const { view, flip } = poseFor(c.dir);
+  const s = characterSprite(c.role, c.look, view, c.pose, c.frame);
+  const bob = c.pose === "walk" && c.frame % 2 === 1 ? -1 : 0;
+  const x = sx - Math.floor(s.w / 2);
+  const y = sy - s.h + 2 + bob - lift;
+  return {
+    sx, sy, fp: pointFootprint(c.x, c.y),
+    step: {
+      id: `char:${c.id}`,
       draw: (g) => {
         drawSprite(g, s, x, y, flip);
         if (c.carrying && c.pose === "walk") drawSprite(g, PAPER_HELD, sx + (flip ? -9 : 5), sy - 12 + bob, flip);
       },
-    });
+    },
+  };
+}
+
+const isSitting = (c: CharacterView): boolean => c.pose === "sit-type" || c.pose === "sit-idle";
+
+/** Entries for seats (with the occupant folded in) and for characters that are not sitting on a seat. */
+export function seatAndCharEntries(seats: readonly SeatDef[], snap: OfficeSnapshot, now: number): Entry[] {
+  const out: Entry[] = [];
+  const occupant = new Map<number, CharacterView>();
+  for (const c of snap.chars) if (isSitting(c)) occupant.set(seatKey(c.x, c.y), c);
+  const used = new Set<string>();
+  for (const seat of seats) {
+    const steps: Step[] = [];
+    const id = `${seat.kind}@${seat.x},${seat.y}`;
+    const base = `chair:${seat.kind}:${seat.dir}`;
+    steps.push({ id: `${id}:back`, draw: (g) => drawProp(g, `${base}:back`, seat.sx, seat.sy) });
+    let who: CharacterView | undefined;
+    if (seat.kind === "leather") {
+      // the boss is not a snapshot character: synthesise one for the grouped draw
+      const bossPose = snap.boss.pose === "receive" ? "hand-over" : "sit-type";
+      const bs = characterSprite("boss", BOSS_LOOK, "SE" satisfies View, bossPose, Math.floor(now / 250));
+      steps.push({ id: "char:boss", draw: (g) => drawSprite(g, bs, seat.sx - Math.floor(bs.w / 2), seat.sy - bs.h + 2 - seat.lift - SEAT_LIFT) });
+    } else {
+      who = occupant.get(seatKey(seat.x, seat.y));
+      if (who) {
+        used.add(who.key);
+        steps.push(charStep(who, SEAT_LIFT).step);
+      }
+    }
+    if (CHAIR_ART[`${base}:front`]) steps.push({ id: `${id}:front`, draw: (g) => drawProp(g, `${base}:front`, seat.sx, seat.sy) });
+    out.push({ fp: footprint(seat.x, seat.y), pri: 0, sx: seat.sx, sy: seat.sy, steps });
   }
-  const bossPose = snap.boss.pose === "receive" ? "hand-over" : "sit-type";
-  const bs = characterSprite("boss", BOSS_LOOK, "SE" satisfies View, bossPose, Math.floor(now / 250));
-  const bp = project(OFFICE_LAYOUT.bossSeat.x + 0.5, OFFICE_LAYOUT.bossSeat.y + 0.5);
-  out.push({
-    key: OFFICE_LAYOUT.bossSeat.x + OFFICE_LAYOUT.bossSeat.y + 1,
-    pri: 1,
-    sx: bp.sx,
-    sy: bp.sy,
-    draw: (g) => drawSprite(g, bs, bp.sx - Math.floor(bs.w / 2), bp.sy - bs.h + 2 - BOSS_SEAT_LIFT),
-  });
+  for (const c of snap.chars) {
+    if (used.has(c.key)) continue;
+    const e = charStep(c, 0);
+    out.push({ fp: e.fp, pri: 1, sx: e.sx, sy: e.sy, steps: [e.step] });
+  }
   return out;
 }
 
+/**
+ * The full back-to-front draw list for a frame. Pure (no canvas), so tests can assert the order of draws;
+ * `inView` culls entries by their anchor.
+ */
+export function buildDrawList(props: readonly Entry[], seats: readonly SeatDef[], snap: OfficeSnapshot, now: number, inView: (sx: number, sy: number) => boolean = () => true): Step[] {
+  const entries = [...props.filter((e) => inView(e.sx, e.sy))];
+  for (const e of seatAndCharEntries(seats, snap, now)) if (inView(e.sx, e.sy)) entries.push(e);
+  return drawList(entries);
+}
+
+export { seatDefs };
+
 const CLOCK_X = 9;
-function drawWalls(g: CanvasRenderingContext2D): void {
-  const doorX = OFFICE_LAYOUT.door.x;
-  for (let x = 0; x < GRID_W; x++) {
-    const nearDoor = Math.abs(x - doorX) <= 1;
-    const kind = x === doorX ? WALLS.right.door
-      : x === CLOCK_X ? WALLS.right.clock
-      : x % 5 === 3 && !nearDoor ? WALLS.right.window
-      : WALLS.right.plain;
-    drawSprite(g, kind, OX + 16 * x, OY + 8 * x - WALL_RISE);
-  }
-  for (let y = 0; y < GRID_H; y++) {
-    const kind = y % 5 === 2 ? WALLS.left.window : WALLS.left.plain;
-    drawSprite(g, kind, OX - 16 * y - 16, OY + 8 * y - LEFT_WALL_RISE);
+/** Per-window blind state: open, half or mostly drawn (stable by position). */
+const blindPick = (i: number): 0 | 1 | 2 => ((i * 7 + 3) % 3) as 0 | 1 | 2;
+
+/** Wall band along a wall in wall space: `t` in tiles along it, z px above the wall's base. Drawn one pixel column at a time so slopes stay crisp. */
+function wallRect(g: CanvasRenderingContext2D, side: "right" | "left", t0: number, t1: number, z0: number, z1: number, colour: string): void {
+  g.fillStyle = colour;
+  const lift = side === "right" ? 2 : 2;
+  const from = Math.round(16 * t0), to = Math.round(16 * t1);
+  for (let c = from; c < to; c++) {
+    const t = c / 16;
+    const px = side === "right" ? OX + c : OX - c - 1;
+    const base = OY + 8 * t + (side === "right" ? 0 : 0);
+    g.fillRect(px, Math.round(base - lift - z1), 1, z1 - z0);
   }
 }
 
-/** Floor material tints over the base planks (24.1 replaces these with real textures). */
-const MATERIAL_TINT: Record<string, [string, number] | undefined> = {
-  carpet: ["#35507a", 0.5],
-  tile: ["#d6dade", 0.55],
-  bossWood: ["#3a2214", 0.55],
-  rug: ["#9b3b3b", 0.5],
+function drawWalls(g: CanvasRenderingContext2D): void {
+  const L = OFFICE_LAYOUT;
+  const doorX = L.door.x;
+  let win = 0;
+  for (let x = 0; x < GRID_W; x++) {
+    const nearDoor = Math.abs(x - doorX) <= 1;
+    const isWindow = x % 5 === 3 && !nearDoor && x !== CLOCK_X;
+    const kind = x === doorX ? WALLS.right.door
+      : x === CLOCK_X ? WALLS.right.clock
+      : isWindow ? (WALLS.right.blinds[blindPick(win) - 1] ?? WALLS.right.window)
+      : WALLS.right.plain;
+    if (isWindow) win++;
+    drawSprite(g, kind, OX + 16 * x, OY + 8 * x - WALL_RISE);
+  }
+  win = 0;
+  for (let y = 0; y < GRID_H; y++) {
+    const isWindow = y % 5 === 2;
+    const kind = isWindow ? (WALLS.left.blinds[blindPick(win) - 1] ?? WALLS.left.window) : WALLS.left.plain;
+    if (isWindow) win++;
+    drawSprite(g, kind, OX - 16 * y - 16, OY + 8 * y - LEFT_WALL_RISE);
+  }
+  drawWallDecor(g);
+}
+
+/** Dark wood panelling in the boss office and framed posters on free wall tiles. */
+function drawWallDecor(g: CanvasRenderingContext2D): void {
+  const L = OFFICE_LAYOUT;
+  const boss = L.zones.find((z) => z.kind === "boss")?.rect;
+  if (boss) {
+    for (const side of ["right", "left"] as const) {
+      const n = side === "right" ? boss.w : boss.h;
+      wallRect(g, side, 0, n, 5, 16, "#4f321f");
+      wallRect(g, side, 0, n, 16, 17, "#8a5b36");
+      for (let i = 1; i < n; i++) wallRect(g, side, i - 0.03, i + 0.03, 5, 16, "#3a2315");
+    }
+  }
+  const occupied = new Set<string>();
+  for (const f of L.furniture) if (f.kind !== "rug" && f.kind !== "door") occupied.add(`${f.x},${f.y}`);
+  const poster = (side: "right" | "left", i: number, tile: number, n: number): void => {
+    const d = POSTERS[(tile * 5 + n) % POSTERS.length];
+    if (!d) return;
+    const t0 = i + 0.25, t1 = i + 0.75, z0 = 24, z1 = 40;
+    wallRect(g, side, t0, t1, z0, z1, d.frame);
+    wallRect(g, side, t0 + 1 / 16, t1 - 1 / 16, z0 + 1, z1 - 1, d.paper);
+    const h = z1 - z0 - 2;
+    for (const b of d.bands) wallRect(g, side, t0 + 2 / 16, t1 - 2 / 16, z0 + 1 + Math.round(h * b.from), z0 + 1 + Math.round(h * b.to), b.colour);
+  };
+  let n = 0;
+  for (let x = 0; x < GRID_W; x++) {
+    const win = x % 5 === 3, door = Math.abs(x - L.door.x) <= 1;
+    if (win || door || x === CLOCK_X || occupied.has(`${x},0`) || occupied.has(`${x},1`) && x < 2) continue;
+    if (x % 3 === 1) poster("right", x, x, n++);
+  }
+  for (let y = 0; y < GRID_H; y++) {
+    if (y % 5 === 2 || occupied.has(`0,${y}`)) continue;
+    if (y % 3 === 0) poster("left", y, y, n++);
+  }
+}
+
+const floorSprite = (m: FloorMaterial, variant: number, edges = 15): Sprite => {
+  const t = floorTile(m, variant, edges);
+  return cachedSprite(`floor:${m}:${variant}:${m === "rug" ? edges : 0}`, t.rows, t.pal);
 };
 
+/** Edge flags for a rug tile: set where the neighbour is not rug (the border is drawn there). */
+function rugEdges(x: number, y: number): number {
+  const L = OFFICE_LAYOUT;
+  const rug = (i: number, j: number): boolean => L.floor(i, j) === "rug";
+  return (rug(x - 1, y) ? 0 : 1) | (rug(x, y - 1) ? 0 : 2) | (rug(x + 1, y) ? 0 : 4) | (rug(x, y + 1) ? 0 : 8);
+}
+
 function drawFloor(g: CanvasRenderingContext2D): void {
+  const L = OFFICE_LAYOUT;
   for (let y = 0; y < GRID_H; y++) for (let x = 0; x < GRID_W; x++) {
     const { sx, sy } = project(x, y);
-    drawSprite(g, (x + y) % 2 === 0 ? FLOOR.a : FLOOR.b, sx - 16, sy);
-    const tint = MATERIAL_TINT[OFFICE_LAYOUT.floor(x, y)];
-    if (!tint) continue;
-    g.globalAlpha = tint[1] - 0.05 * OFFICE_LAYOUT.floorVariant(x, y) + 0.05;
-    g.fillStyle = tint[0];
-    g.beginPath();
-    g.moveTo(sx, sy);
-    g.lineTo(sx + 16, sy + 8);
-    g.lineTo(sx, sy + 16);
-    g.lineTo(sx - 16, sy + 8);
-    g.closePath();
-    g.fill();
-    g.globalAlpha = 1;
+    const m = L.floor(x, y);
+    if (m === "rug") {
+      drawSprite(g, floorSprite("rug", L.floorVariant(x, y), rugEdges(x, y)), sx - 16, sy);
+    } else {
+      drawSprite(g, floorSprite(m, L.floorVariant(x, y)), sx - 16, sy);
+    }
   }
   // doormat in front of the entrance
-  const door = project(OFFICE_LAYOUT.door.x, OFFICE_LAYOUT.door.y);
+  const door = project(L.door.x, L.door.y);
   drawSprite(g, DOORMAT, door.sx - 16, door.sy);
 }
 
@@ -345,7 +447,8 @@ export function eveningTint(brightness: number): string {
 function spot(g: CanvasRenderingContext2D, x: number, y: number, r: number, colour: string): void {
   const grad = g.createRadialGradient(x, y, 0, x, y, r);
   grad.addColorStop(0, colour);
-  grad.addColorStop(1, "rgba(0,0,0,0)");
+  // fade out in the same hue (a transparent black end would darken the ring and show as a halo)
+  grad.addColorStop(1, colour.replace(/,[\d.]+\)$/, ",0)"));
   g.fillStyle = grad;
   g.fillRect(x - r, y - r, r * 2, r * 2);
 }
@@ -394,6 +497,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
   let staticLayer: HTMLCanvasElement | undefined;
   let pools: { brightness: number; canvas: HTMLCanvasElement } | undefined;
   const props = buildPropEntries();
+  const seats = seatDefs();
 
   /** Smallest scale at which the whole room fits the canvas. */
   const wholeRoom = (): number => Math.min(canvas.width / ROOM_W, canvas.height / ROOM_H);
@@ -447,10 +551,7 @@ export function createOfficeRenderer(canvas: HTMLCanvasElement, initial: Rendere
       const seated = new Set<number>();
       for (const c of snap.chars) if (c.pose === "sit-type") seated.add(seatKey(c.x, c.y));
       const ctx: Ctx = { snap, now, flickerA: Math.floor(now / 250) % 2 === 0, seated };
-      const entries = props.filter((e) => inView(e.sx, e.sy));
-      for (const e of charEntries(snap, now)) if (inView(e.sx, e.sy)) entries.push(e);
-      entries.sort((a, b) => a.key - b.key || a.pri - b.pri);
-      for (const e of entries) e.draw(g, ctx);
+      for (const st of buildDrawList(props, seats, snap, now, inView)) st.draw(g, ctx);
 
       if (opts.dark) {
         g.setTransform(1, 0, 0, 1, 0, 0);

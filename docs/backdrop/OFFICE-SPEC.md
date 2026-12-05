@@ -38,7 +38,7 @@ A `desk` placement is 2x1 with `facing: "NE" | "SW"`. `NE`: the seat is south of
 
 | Zone | Rect (x, y, w, h) | Contents |
 |---|---|---|
-| boss office (`b` floor) | 0, 0, 12x9 | boss desk `(3,3) 1x3`, boss seat `(2,4)`, drop `(4,4)`, bookshelf `(4..7,0)`, filing, sofa `(7,7)`, plants. Sealed: `0,0,3x9` (nothing west of the desk is reachable) |
+| boss office (`b` floor) | 0, 0, 12x9 | boss desk `(3,3) 1x3`, boss seat `(2,4)`, drop `(4,4)`, bookshelf `(4..7,0)`, filing, sofa `(7,7)`, plants. Glass partitions `partition` on the south edge `(0..11,9)` and east edge `(12,1..3)`, `(12,6..9)`, with a doorway at `(12,4..5)` on the drop row. Sealed: `0,0,3x9` (nothing west of the desk is reachable) |
 | entrance | 24, 0, 14x8 | door `(30,0)` (spawn `(30,-1)`), reception desk `(32,3) 5x1`, rug, plants |
 | back wall | y = 0 | whiteboard `(14,0)`, cork board `(19,0)`, filing `(22,0)`, server closet `(38..41,0)`, filing `(43,0)` |
 | kitchenette (`t`) | 46, 0, 12x7 | coffee machine `(47,0)`, vending `(49,0) 2x1`, fridge `(52,0)`, cooler `(56,0)`, counter `(48,3) 4x1` |

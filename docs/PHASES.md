@@ -196,7 +196,7 @@ Sub-phase state (last updated 2026-12-05):
 - 22.2 Retro usefulness: `done`
 - 23.1 Layout model: `done`
 - 23.2 Big room + camera + static-layer cache: `done`
-- 24.1 Desks, boss office, floor, render fixes: `todo`
+- 24.1 Desks, boss office, floor, render fixes: `done`
 - 24.2 Props + new character frames: `todo`
 - 25.1 Lounge: `todo`
 - 25.2 Ping-pong + ambient: `todo`
