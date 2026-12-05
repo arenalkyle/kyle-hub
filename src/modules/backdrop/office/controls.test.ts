@@ -20,8 +20,8 @@ function setup() {
   const clicks: [number, number][] = [];
   const renderer = { panBy: (dx: number, dy: number) => pans.push([dx, dy]), camera: () => ({ cx: 0, cy: 0, zoom: 0 }) } as unknown as OfficeRenderer;
   attachCameraControls(canvas as unknown as HTMLCanvasElement, renderer, () => undefined, { onClick: (x, y) => clicks.push([x, y]) });
-  const ev = (type: string, x: number, y: number, pointerId = 1): Event =>
-    Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId, pointerType: "mouse", button: 0, buttons: 1 });
+  const ev = (type: string, x: number, y: number, pointerId = 1, pointerType = "mouse"): Event =>
+    Object.assign(new Event(type, { cancelable: true }), { clientX: x, clientY: y, pointerId, pointerType, button: 0, buttons: 1 });
   /** Dispatches on the canvas and lets it "bubble" to the window, like the DOM does. */
   const onCanvas = (e: Event): void => {
     canvas.dispatchEvent(e);
@@ -55,6 +55,15 @@ describe("camera drag", () => {
     t.onCanvas(t.ev("pointermove", 20, 0, 7));
     t.onCanvas(t.ev("pointermove", 50, 0, 7));
     expect(t.pans.length).toBeGreaterThan(0);
+  });
+
+  it("pans when the press is a mouse but the moves come as a pen with another id (WSLg)", () => {
+    const t = setup();
+    t.onCanvas(t.ev("pointerdown", 643, 379, 1, "mouse"));
+    for (let i = 1; i <= 6; i++) t.onCanvas(t.ev("pointermove", 643 + i * 30, 379 + i * 25, 4, "pen"));
+    t.onCanvas(t.ev("pointerup", 823, 529, 1, "mouse"));
+    expect(t.pans.reduce((n, [dx]) => n + dx, 0)).toBe(180);
+    expect(t.clicks).toHaveLength(0);
   });
 
   it("a press that does not move is still a click", () => {

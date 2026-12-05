@@ -46,8 +46,12 @@ export function attachCameraControls(
     seen = e;
     return true;
   };
-  /** Mouse input is one pointer whatever id it reports (X11 can give the press and the moves different ids). */
-  const samePointer = (e: PointerEvent): boolean => !!drag && (e.pointerId === drag.id || e.pointerType === "mouse");
+  /**
+   * Mouse and pen are one cursor whatever id they report. WSLg (Linux Obsidian on Windows) sends the press and release
+   * as a mouse (id 1) but every move as a pen (id 4 or 5); matching on the id dropped all the moves, so a drag never
+   * panned and the release counted as a click. Only touch keeps strict ids (several fingers are several pointers).
+   */
+  const samePointer = (e: PointerEvent): boolean => !!drag && (e.pointerId === drag.id || e.pointerType !== "touch");
   const move = (e: PointerEvent): void => {
     if (!once(e)) return;
     if (!drag) {
