@@ -167,6 +167,8 @@ Steps that need someone using Obsidian. One section per ticket, appended as each
 - [ ] Stack, expand and restore panes with a long conversation open: no repeated content; the mouse wheel and PgUp/PgDn scroll Claude, including in a pane without focus.
 - [ ] Drag-select + Ctrl+C copies and right-click pastes once.
 - [ ] Open several sessions: each gets its own colour on the sidebar stripe and, when split, on its pane header; right-click → Colour tag still overrides it.
+- [ ] Split into columns and stack two panes: drag the thin gutters between them to resize (cursor changes, accent line on hover); Claude redraws to the new size; double-click a gutter to share the space equally again.
+- [ ] In a long Claude conversation (full screen), the chat scrollbar's thumb is small and starts at the bottom; wheel to the very top and the thumb reaches the top of the track; dragging the thumb halfway lands roughly halfway through the chat.
 
 ## Command Center v2 — LOCK-61 (Phases 10–16)
 

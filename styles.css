@@ -515,6 +515,14 @@
 .kh-term-grid.is-solo .kh-term-tile { height: 100%; border-width: 0; border-radius: 0; }
 .kh-term-grid.is-solo .kh-term-tile.is-needs, .kh-term-grid.is-solo .kh-term-tile.is-done { border-width: 2px; }
 .kh-term-grid .is-hidden { display: none; }
+.kh-term-grid:not(.is-solo), .kh-term-grid .kh-term-col { gap: 0; }
+.kh-term-gutter { flex: 0 0 6px; position: relative; z-index: 2; touch-action: none; }
+.kh-term-gutter.is-x { cursor: col-resize; }
+.kh-term-gutter.is-y { cursor: row-resize; }
+.kh-term-gutter::after { content: ""; position: absolute; border-radius: 2px; background: transparent; transition: background 0.1s; }
+.kh-term-gutter.is-x::after { top: 0; bottom: 0; left: 2px; width: 2px; }
+.kh-term-gutter.is-y::after { left: 0; right: 0; top: 2px; height: 2px; }
+.kh-term-gutter:hover::after, .kh-term-gutter.is-dragging::after { background: var(--interactive-accent); }
 /* The tile you're typing in: accent border and title bar; the others dim a little. */
 .kh-term-tile.is-focused { border-color: var(--interactive-accent); }
 .kh-term-grid:not(.is-solo) .kh-term-tile:not(.is-focused) .kh-term-tile-body { opacity: 0.8; }

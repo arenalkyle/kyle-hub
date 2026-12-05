@@ -51,6 +51,8 @@ export interface TermLike {
   focus(): void;
   /** Serialised buffer (last `lines` lines, with escape codes), if supported. */
   serialize?(lines: number): string;
+  /** Claude's transcript file, from its hook events (sizes the chat scrollbar). */
+  setTranscript?(path: string): void;
 }
 
 export type TermFactory = (handlers: TermHandlers) => TermLike;
@@ -199,6 +201,7 @@ export class SessionManager {
   handleHook(sessionId: string, event: string, payload: Record<string, unknown>): void {
     const s = this.get(sessionId);
     if (!s) return;
+    if (typeof payload.transcript_path === "string" && payload.transcript_path) this.rt.get(s.id)?.term.setTranscript?.(payload.transcript_path);
     this.dispatch(s, { type: "hook", event, payload, at: this.now() });
   }
 

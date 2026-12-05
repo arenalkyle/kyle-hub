@@ -42,6 +42,8 @@ export class TermView extends ItemView {
   /** Columns of stacked session ids. Not persisted; seeded from the active session. */
   private layout: Layout = [];
   private expanded: { id: string; level: 1 | 2 } | null = null;
+  /** Flex weights set by dragging the gutters: `c:<first id in column>` for columns, `r:<id>` for stacked tiles. */
+  private weights = new Map<string, number>();
   private lastActive: string | null = null;
   private tileSig = "";
   private tiles: { id: string; el: HTMLElement; titleEl?: HTMLElement; titleText?: HTMLElement; expandBtn?: HTMLElement }[] = [];
@@ -363,12 +365,21 @@ export class TermView extends ItemView {
       this.area.createDiv({ cls: "kh-term-message kh-term-empty", text: "No sessions. Use New Session or + to start one." });
       return;
     }
+    let prevCol: { el: HTMLElement; key: string } | null = null;
     for (const col of this.layout) {
+      const colKey = `c:${col[0]}`;
+      if (prevCol && ex?.level !== 2) this.addGutter("x", prevCol, colKey);
       const colEl = this.area.createDiv({ cls: "kh-term-col" });
+      colEl.style.flexGrow = String(this.weights.get(colKey) ?? 1);
+      prevCol = { el: colEl, key: colKey };
       const hasEx = !!ex && col.includes(ex.id);
       if (ex?.level === 2 && !hasEx) colEl.addClass("is-hidden");
+      let prevTile: { el: HTMLElement; key: string } | null = null;
       for (const id of col) {
+        if (prevTile && !hasEx) this.addGutter("y", prevTile, `r:${id}`, colEl);
         const tile = colEl.createDiv({ cls: "kh-term-tile" });
+        tile.style.flexGrow = String(this.weights.get(`r:${id}`) ?? 1);
+        prevTile = { el: tile, key: `r:${id}` };
         if (hasEx && id !== ex!.id) tile.addClass("is-hidden");
         let titleEl: HTMLElement | undefined;
         let titleText: HTMLElement | undefined;
@@ -400,6 +411,61 @@ export class TermView extends ItemView {
         this.tiles.push({ id, el: tile, titleEl, titleText, expandBtn });
       }
     }
+  }
+
+  /**
+   * Drag handle between `prev` and the element created right after it (key `nextKey`): moves the boundary, keeping
+   * both sides at least a minimum size. Double-click shares the space equally again.
+   */
+  private addGutter(axis: "x" | "y", prev: { el: HTMLElement; key: string }, nextKey: string, parent: HTMLElement = this.area): void {
+    const g = parent.createDiv({ cls: `kh-term-gutter is-${axis}` });
+    const min = axis === "x" ? 160 : 80;
+    const size = (el: HTMLElement): number => (axis === "x" ? el.getBoundingClientRect().width : el.getBoundingClientRect().height);
+    const grow = (el: HTMLElement): number => Number(el.style.flexGrow) || 1;
+    const set = (el: HTMLElement, key: string, w: number): void => {
+      el.style.flexGrow = String(w);
+      this.weights.set(key, w);
+    };
+    g.addEventListener("pointerdown", (e) => {
+      const next = g.nextElementSibling as HTMLElement | null;
+      if (e.button !== 0 || !next) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const a = size(prev.el);
+      const b = size(next);
+      const total = grow(prev.el) + grow(next);
+      const start = axis === "x" ? e.clientX : e.clientY;
+      g.setPointerCapture(e.pointerId);
+      g.addClass("is-dragging");
+      let frame = 0;
+      const move = (ev: PointerEvent): void => {
+        if (a + b < min * 2) return;
+        const d = Math.min(b - min, Math.max(min - a, (axis === "x" ? ev.clientX : ev.clientY) - start));
+        const wa = (total * (a + d)) / (a + b);
+        set(prev.el, prev.key, wa);
+        set(next, nextKey, total - wa);
+        if (!frame) frame = window.requestAnimationFrame(() => { frame = 0; this.fitTiles(); });
+      };
+      const up = (ev: PointerEvent): void => {
+        g.releasePointerCapture(ev.pointerId);
+        g.removeClass("is-dragging");
+        g.removeEventListener("pointermove", move);
+        g.removeEventListener("pointerup", up);
+        g.removeEventListener("pointercancel", up);
+        this.fitTiles();
+      };
+      g.addEventListener("pointermove", move);
+      g.addEventListener("pointerup", up);
+      g.addEventListener("pointercancel", up);
+    });
+    g.addEventListener("dblclick", () => {
+      const next = g.nextElementSibling as HTMLElement | null;
+      if (!next) return;
+      const avg = (grow(prev.el) + grow(next)) / 2;
+      set(prev.el, prev.key, avg);
+      set(next, nextKey, avg);
+      this.fitTiles();
+    });
   }
 
   /** Blue outline = agent needs you, green = finished and not yet viewed; the focused tile gets a faint edge. */

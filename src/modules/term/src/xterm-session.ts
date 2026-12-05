@@ -168,6 +168,7 @@ export class XtermSession implements TermLike {
   write(data: string): void { this.term.write(data); }
   serialize(lines: number): string { return serializeFlat(this.serializer, lines); }
   reset(): void { this.term.reset(); }
+  setTranscript(path: string): void { this.chatBar.setTranscript(path); }
   dispose(): void { this.onDispose?.(this); this.chatBar.dispose(); this.el.remove(); this.term.dispose(); }
   focus(): void { this.term.focus(); }
 
