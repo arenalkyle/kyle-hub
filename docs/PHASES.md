@@ -171,3 +171,17 @@ Brain settings "Brain folder" (default `Brain`) and "Conventions folder" (defaul
 ## Linux Obsidian in WSLg (no ticket, [ADR-0014](adr/0014-wsl2-vaults.md))
 
 On Windows 10, Windows Obsidian can't watch the WSL share (`EISDIR`), so the vault runs in Linux Obsidian through WSLg. Deploy ships the `node-pty-linux-x64` prebuild (N-API). Tests confirm a plain Linux vault path turns none of the share bridging on. Login-shell PATH, loopback hooks and `${CLAUDE_PROJECT_DIR}` were checked in WSL. State: deployed; manual checks pending (section "Linux Obsidian in WSLg").
+
+## Phase 20–21 — Backdrop scenes: the Office (parent LOCK-83, [ADR-0015](adr/0015-backdrop-scenes.md))
+
+A `backdrop` module with a scene registry behind the Command Center; the 3D brain becomes one scene and an isometric pixel-art **Office** the second. Full spec: [docs/backdrop/OFFICE-SPEC.md](backdrop/OFFICE-SPEC.md). Implemented by Haiku sub-agents, one per sub-phase; a stuck sub-phase moves to Sonnet via `HANDOFF.md`.
+
+**20.1 Office simulation (core/domain, LOCK-84)**: room layout from the spec's map, A* pathing, deterministic looks, the character state machine (arrive, tour, seat, trips on vault reads, idle wander, "!" when it needs you, deliver a paper, leave), interns, the boss's paper stack (resets daily), snapshot for the renderer. Pure and unit-tested.
+
+**20.2 Office art, renderer, preview (LOCK-85)**: all pixel art as ASCII sprites (floor, walls, door, desks, monitors, boss desk, shelves, filing, servers, cooler, plants, paper stack; the boss in a navy suit; 8 worker outfits; interns; walk/sit/type/idle/hand-over frames), the isometric renderer (depth sort, integer scaling, pixel-font name tags, "!" bubble, dark-mode lighting), and a standalone preview page with a fake event script (`npm run office:preview`). Art gate: the preview is checked by eye before 21.x.
+
+**21.1 Backdrop module and events (LOCK-86)**: `backdrop` module and service (scene registry, `brain` adapter, selected scene setting, settings dropdown, "Command center: cycle backdrop" command), Command Center mounts the selected scene; term emits `agent:context-started`, `agent:context-ended`, `agent:turn-finished`.
+
+**21.2 Office scene integration (LOCK-87)**: the `office` scene wires bus events and `sessions` into the sim (seeding running sessions), FPS setting, pause while hidden, dark-mode lighting from Obsidian's theme, name-tag toggle; docs (STATUS, GLOSSARY, MANUAL-CHECKS); size check.
+
+Order: 20.1 → 20.2 → 21.1 → 21.2.
