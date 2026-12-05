@@ -75,7 +75,8 @@
       "type": "error",
       "t": "2026-01-01T10:00:08.000Z",
       "tool": "Bash",
-      "sigText": "Error: token [REDACTED:github-token] rejected at line <num>"
+      "sigText": "Error: token [REDACTED:github-token] rejected at line <num>",
+      "cmdNorm": "npm run build"
     },
     {
       "type": "user_correction",

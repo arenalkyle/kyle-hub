@@ -433,8 +433,10 @@ export class CommandCenterView extends ItemView {
     });
     if (this.hudSpend && spend?.state === "ok") hud.createDiv({ cls: "kh-command-center-hud-pop", text: spend.detail ?? "" });
     const run = this.retroRun;
-    const retroText = run?.state === "running" ? "Retro&" : run?.state === "done" ? "Retro done" : run?.state === "error" ? "Retro failed" : "Retro";
-    chip(retroText, () => this.runRetro(), run ? `is-${run.state}` : "");
+    const rs = this.retro?.state === "ok" ? this.retro.value : undefined;
+    const since = rs?.sessionsSince ?? 0;
+    const retroText = run?.state === "running" ? "Retro&" : run?.state === "done" ? "Retro done" : run?.state === "error" ? "Retro failed" : since > 0 ? `Retro ${since} new` : "Retro";
+    chip(retroText, () => this.runRetro(), run ? `is-${run.state}` : rs && since >= rs.nudgeAt ? "is-accent" : "");
   }
 
   /** Opens a header-nav view (Tickets, Terminal) by its nav id; a module that is off has no item. */

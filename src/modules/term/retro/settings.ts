@@ -4,13 +4,13 @@ export interface RetroSettings {
   nudgeAt: number;
   /** Max new tickets per retro. */
   maxTickets: number;
-  /** Opt-in: show the Draft rule with Haiku button. */
+  /** Haiku drafts rules (retro tickets, Draft rule button); on by default for the home profile, capped per day. */
   allowDraftRule: boolean;
   /** Per-day Haiku spend cap in USD. */
   dailyCapUsd: number;
 }
 
-export const DEFAULT_RETRO_SETTINGS: Readonly<RetroSettings> = { nudgeAt: 10, maxTickets: 5, allowDraftRule: false, dailyCapUsd: 0.25 };
+export const DEFAULT_RETRO_SETTINGS: Readonly<RetroSettings> = { nudgeAt: 10, maxTickets: 5, allowDraftRule: true, dailyCapUsd: 0.25 };
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 

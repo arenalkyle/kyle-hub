@@ -127,6 +127,8 @@ export interface RetroStatus {
   nudgeAt: number;
   /** Gap proposals (LOCK-71) in triage, waiting for a decision. */
   gapProposals?: number;
+  /** Vault-relative path of the latest retro note (`<Brain folder>/retros/...`), for the HUD and the boss popover. */
+  lastNote?: string;
 }
 
 export interface RetroSummary {
@@ -135,6 +137,10 @@ export interface RetroSummary {
   skipped: string[];
   recurred: string[];
   resolved: string[];
+  /** Vault-relative path of the note this retro wrote. */
+  notePath?: string;
+  /** Nothing new to analyse; `since` is the last retro (ISO). */
+  noNewRuns?: { since?: string };
 }
 
 export interface RuleDraft {

@@ -29,6 +29,8 @@ import fs from "node:fs";
 import { orphanFiles, scrollbackFile } from "./persist";
 import { dataDir } from "../../../core/paths";
 import { vaultProfileOf } from "../../../core/profile";
+import { brainFolders } from "../../../core/domain/brainPaths";
+import { makeRedactor } from "../../../core/redact";
 import type { RepoConfig } from "../../../core/domain/fields";
 import { accountsOf } from "../../../core/accounts";
 import { AccountPicker } from "../queue/AccountPicker";
@@ -46,6 +48,7 @@ import { claudeRunner } from "../retro/llm";
 import { createRetroService } from "../retro/service";
 import type { RetroService } from "../../../core";
 
+const retroRedact = makeRedactor();
 const PERSIST_DEBOUNCE_MS = 2000;
 const SCROLLBACK_SAVE_MS = 30_000;
 
@@ -468,6 +471,12 @@ export default class TermHost {
       runner: () => claudeRunner(this.settings.claudeCommand || "claude"),
       vaultProfile: () => vaultProfileOf(this.hub.settings.module("core")),
       vaultRoot: () => this.vaultRoot(),
+      brainFolder: () => brainFolders(this.hub.settings.module("brain") as { brainFolder?: unknown }).brainFolder,
+      writeNote: (rel, md) => {
+        const abs = path.join(this.vaultRoot(), rel);
+        fs.mkdirSync(path.dirname(abs), { recursive: true });
+        fs.writeFileSync(abs, retroRedact(md), "utf8");
+      },
     }));
   }
 

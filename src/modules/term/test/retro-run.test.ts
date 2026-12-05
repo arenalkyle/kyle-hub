@@ -119,22 +119,22 @@ describe("performRetro", () => {
     const { svc, issues, log } = fakeTickets();
     const stateFile = path.join(root, "retro.json");
     const r1 = await performRetro(common(svc, logsOf(runs, records), stateFile));
-    expect(r1.created.map((c) => c.type).sort()).toEqual(["finding", "proposal"]);
-    expect(issues).toHaveLength(2);
+    expect(r1.created.map((c) => c.type)).toEqual(["proposal"]); // the error cluster has no LLM draft, so no finding
+    expect(issues).toHaveLength(1);
     const prop = issues.find((i) => i.type === "proposal")!;
     expect(prop.description).toContain("Signature: `perm:Bash:rm <path>`");
     expect(prop.description).toContain("```diff");
     expect(prop.description).toContain("`kh logs show r-100`");
     expect(readRetroState(stateFile).watermark).toBe("2026-12-01T00:00:00.000Z");
-    expect(readRetroState(stateFile).history[0]!.ticketIds).toHaveLength(2);
+    expect(readRetroState(stateFile).history[0]!.ticketIds).toHaveLength(1);
 
     // Same logs again but with a watermark reset: the repeats dedupe instead of creating tickets.
     updateRetroState(stateFile, (s) => ({ ...s, watermark: undefined }));
     const r2 = await performRetro(common(svc, logsOf(runs, records), stateFile));
     expect(r2.created).toEqual([]);
-    expect(r2.seenAgain).toHaveLength(2);
-    expect(issues).toHaveLength(2);
-    expect(log.filter((l) => l.startsWith("seen again"))).toHaveLength(2);
+    expect(r2.seenAgain).toHaveLength(1);
+    expect(issues).toHaveLength(1);
+    expect(log.filter((l) => l.startsWith("seen again"))).toHaveLength(1);
   });
 
   it("creates at most maxTickets, highest count first", async () => {
@@ -151,7 +151,8 @@ describe("performRetro", () => {
       ];
     }
     const { svc, issues } = fakeTickets();
-    const r = await performRetro(common(svc, logsOf(runs, records), path.join(root, "retro.json"), 2));
+    const runner: LlmRunner = { run: async () => ({ text: "Add a rule.", costUsd: 0 }) };
+    const r = await performRetro({ ...common(svc, logsOf(runs, records), path.join(root, "retro.json"), 2), runner: () => runner });
     expect(issues).toHaveLength(2);
     expect(r.skipped).toHaveLength(2);
     expect(r.skipped[0]).toContain("over the 2-ticket cap");
@@ -186,7 +187,8 @@ describe("performRetro", () => {
     issues.push({ id: "B-1", type: "bug", status: "Todo", tags: [], title: "seed" } as unknown as Issue);
     expect(effectiveType(issues[0]!)).toBe("bug");
     const r = await performRetro({ ...common(svc, logsOf(runs, {}), path.join(root, "retro.json")), config: resolveRetroConfig({ minOccurrences: 2 }) });
-    expect(r.created.map((c) => c.title)).toContain("Outlier cost for bug tickets");
+    expect(r.created).toEqual([]); // outliers go into the note, not a ticket
+    expect(r.clusters).toBe(1);
   });
 });
 
@@ -219,13 +221,19 @@ describe("recurrence", () => {
     issues.push({ id: "T-1", type: "proposal", status: "Todo", tags: ["applied"], title: "Allow rm" } as unknown as Issue);
     const stateFile = path.join(root, "retro.json");
     updateRetroState(stateFile, (s) => ({ ...s, applied: [applied] }));
-    const deps = { logs: logsOf([], {}), tickets: svc, config: resolveRetroConfig({}), settings: { ...DEFAULT_RETRO_SETTINGS }, ctx, profiles: ["home" as const], stateFile: () => stateFile };
+    const runs: RunIndexEntry[] = [];
+    let n = 0;
+    const next = (day: number): void => void runs.push(run(++n, `2026-12-${String(day).padStart(2, "0")}T10:00:00Z`));
+    const deps = { logs: logsOf(runs, {}), tickets: svc, config: resolveRetroConfig({}), settings: { ...DEFAULT_RETRO_SETTINGS }, ctx, profiles: ["home" as const], stateFile: () => stateFile, now: () => new Date(`2026-12-${String(n + 1).padStart(2, "0")}T00:00:00Z`) };
+    next(1);
     await performRetro(deps);
     expect(readRetroState(stateFile).applied[0]).toMatchObject({ quietRetros: 1 });
     expect(log).toEqual([]);
+    next(3);
     await performRetro(deps);
     expect(log).toEqual(["comment T-1: Resolved"]);
     expect(readRetroState(stateFile).applied[0]).toMatchObject({ resolved: true });
+    next(5);
     await performRetro(deps);
     expect(log).toEqual(["comment T-1: Resolved"]);
   });

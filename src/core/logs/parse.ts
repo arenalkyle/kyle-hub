@@ -155,7 +155,7 @@ function onUser(o: Obj, t: string, ctx: ParseCtx): DerivedRecord[] {
       if (rec.durationMs !== undefined) s.durationMs = rec.durationMs;
       out.push(s);
     }
-    if (!ok) out.push({ type: "error", t, tool: p.tool, sigText: normalizeSig(text) });
+    if (!ok) out.push({ type: "error", t, tool: p.tool, sigText: normalizeSig(text), ...(p.cmdNorm !== undefined ? { cmdNorm: p.cmdNorm } : {}) });
     const denied = PERMISSION_DENIED.exec(text);
     if (denied) out.push({ type: "permission_denied", t, tool: p.tool, pattern: p.cmdNorm ?? p.tool });
     if (INTERRUPT.test(text)) {

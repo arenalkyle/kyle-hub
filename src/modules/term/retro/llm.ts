@@ -119,3 +119,53 @@ export async function convertToProposal(tickets: TicketService, id: string, draf
   await tickets.update(id, { type: "proposal", description: withDiff(base, draft.diff) }, { author });
   await tickets.comment(id, `Drafted rule with Haiku: ${draft.rule}`, { author });
 }
+
+export interface ErrorRuleInput {
+  tool: string;
+  command?: string;
+  text: string;
+  count: number;
+  sessions: number;
+  excerpts: readonly string[];
+}
+
+export function buildErrorPrompt(i: ErrorRuleInput): string {
+  const ex = i.excerpts.slice(0, MAX_EXCERPTS).map((e, n) => `Excerpt ${n + 1}: ${redactText(e).slice(0, 400)}`);
+  return [
+    "A coding agent hit the same failing tool call repeatedly.",
+    `Tool: ${i.tool}${i.command ? `, command: ${i.command}` : ""}`,
+    `Error: ${i.text}`,
+    `Occurrences: ${i.count} across ${i.sessions} sessions.`,
+    ...ex,
+    "Propose ONE concrete fix: a single-line imperative rule for CLAUDE.md, or a script or code change, under 200 characters. Reply with that line only. If no concrete fix is possible from this evidence, reply NONE.",
+  ].join("\n").slice(0, MAX_PROMPT_CHARS);
+}
+
+export interface ErrorRuleDeps {
+  settings: () => RetroSettings;
+  runner: () => LlmRunner;
+  stateFile: string;
+  now?: () => Date;
+}
+
+/** A concrete Proposed rule for a repeated error, or `ok: false` (LLM off, capped, failed, or "NONE"): the cluster then gets no ticket. */
+export async function draftErrorRule(deps: ErrorRuleDeps, input: ErrorRuleInput): Promise<{ ok: true; rule: string; costUsd: number } | { ok: false; error: string }> {
+  const settings = deps.settings();
+  if (!settings.allowDraftRule) return { ok: false, error: "LLM drafting is off (term.retro.allowDraftRule)." };
+  const now = (deps.now ?? (() => new Date()))();
+  const spent = spentToday(deps.stateFile, now);
+  if (spent >= settings.dailyCapUsd) return { ok: false, error: `Daily Haiku cap reached ($${spent.toFixed(2)}).` };
+  let res: { text: string; costUsd: number };
+  try {
+    res = await deps.runner().run(buildErrorPrompt(input));
+  } catch (e) {
+    return { ok: false, error: `claude failed: ${(e as Error).message}` };
+  }
+  updateRetroState(deps.stateFile, (s) => ({
+    ...s,
+    llmSpend: { day: localDay(now), usd: (s.llmSpend && s.llmSpend.day === localDay(now) ? s.llmSpend.usd : 0) + res.costUsd },
+  }));
+  const rule = cleanRule(res.text);
+  if (rule === "" || /^none\b/i.test(rule)) return { ok: false, error: "No concrete rule drafted." };
+  return { ok: true, rule, costUsd: res.costUsd };
+}

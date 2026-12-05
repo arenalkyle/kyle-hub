@@ -91,9 +91,10 @@ export function normalizeCommand(cmd: string): string {
   return splitSegments(cmd).map(normalizeSegment).filter((s) => s.length > 0).join(" ; ").slice(0, MAX_CMD);
 }
 
-/** First line of an error, with paths and numbers masked. */
+/** First informative line of an error (a leading `Exit code N` line is skipped when stderr follows), paths and numbers masked. */
 export function normalizeSig(text: string): string {
-  const first = text.split(/\r?\n/).map((l) => l.trim()).find((l) => l.length > 0) ?? "";
+  const lines = text.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
+  const first = (/^exit code \d+$/i.test(lines[0] ?? "") && lines.length > 1 ? lines[1] : lines[0]) ?? "";
   return first
     .replace(/(?:[A-Za-z]:)?[\\/][^\s"'`:]+/g, "<path>")
     .replace(/\b\d+\b/g, "<num>")

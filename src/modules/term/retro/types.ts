@@ -1,9 +1,11 @@
-import type { DerivedRecord, RunIndexEntry, RunQuery } from "../../../core/logs/types";
+import type { DerivedRecord, IngestOptions, RunIndexEntry, RunQuery } from "../../../core/logs/types";
 
 /** Read-only view of the logs; `LogService` satisfies it structurally. */
 export interface LogReader {
   runs(q?: RunQuery): Promise<RunIndexEntry[]>;
   records(runId: string): AsyncIterable<DerivedRecord>;
+  /** Pulls new transcripts and hook events into the logs; retro calls it before detecting. */
+  ingest?(opts?: IngestOptions): Promise<unknown>;
 }
 
 export type SignalKind = "repeated_error" | "permission_denied" | "command_sequence" | "user_correction" | "startup_docs" | "outlier";

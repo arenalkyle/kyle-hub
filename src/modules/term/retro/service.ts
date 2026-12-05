@@ -29,6 +29,10 @@ export interface RetroServiceDeps {
   stateFile?: (profile: Profile) => string;
   /** Absolute vault root; its `.kyle-hub/gaps/latest.json` feeds the gap proposals. */
   vaultRoot?: () => string | undefined;
+  /** Vault-relative Brain folder (the brain setting); retro notes go to `<folder>/retros/`. */
+  brainFolder?: () => string;
+  /** Writes a vault-relative file; absent = no retro note. */
+  writeNote?: (relPath: string, markdown: string) => void;
   /** The vault profile: retro reads and writes only this profile's logs (ADR-0008). Default `home`. */
   vaultProfile?: () => Profile;
   now?: () => Date;
@@ -60,10 +64,12 @@ export function createRetroService(deps: RetroServiceDeps): RetroService {
       let last: string | undefined;
       let lastEntry: RetroStatus["lastRetro"];
       let since = 0;
+      let lastNote: string | undefined;
       for (const profile of [vaultProfile()]) {
         const s = readRetroState(stateFile(profile));
         if (s.lastRetroAt !== undefined && (last === undefined || s.lastRetroAt > last)) last = s.lastRetroAt;
         const latest = s.history.at(-1);
+        lastNote = [...s.history].reverse().find((h) => h.note !== undefined)?.note;
         if (latest !== undefined && (lastEntry === undefined || latest.at > lastEntry.at)) lastEntry = { at: latest.at, clusters: latest.clusters, ticketIds: latest.ticketIds };
         const runs = (await logs.runs({ since: s.watermark })).filter((r) => r.profile === profile);
         since += sessionsSinceRetro(runs, s.watermark);
@@ -73,6 +79,7 @@ export function createRetroService(deps: RetroServiceDeps): RetroService {
       return {
         ...(last !== undefined ? { lastRetroAt: last } : {}),
         ...(lastEntry !== undefined ? { lastRetro: lastEntry } : {}),
+        ...(lastNote !== undefined ? { lastNote } : {}),
         sessionsSince: since,
         nudgeAt: settings().nudgeAt,
         gapProposals,
@@ -88,6 +95,9 @@ export function createRetroService(deps: RetroServiceDeps): RetroService {
         ctx: deps.ctx,
         profiles: [vaultProfile()],
         stateFile: deps.stateFile,
+        runner: deps.runner,
+        brainFolder: deps.brainFolder,
+        writeNote: deps.writeNote,
         readGaps: () => {
           const root = deps.vaultRoot?.();
           return root === undefined ? undefined : readGapInputs(root);

@@ -303,6 +303,7 @@ export function activeAgentCount(samples: readonly VitalsSample[], now: number):
 
 /** One line for the Retro card after Perform Retro, including the "nothing found" case. */
 export function retroSummaryText(r: RetroSummary): string {
+  if (r.noNewRuns) return `No new runs since ${r.noNewRuns.since ? r.noNewRuns.since.slice(0, 10) : "the start"}.`;
   const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
   const parts = [
     r.created.length > 0 ? plural(r.created.length, "new ticket") : "",
@@ -311,5 +312,6 @@ export function retroSummaryText(r: RetroSummary): string {
     r.resolved.length > 0 ? `${r.resolved.length} resolved` : "",
   ].filter(Boolean);
   const skipped = r.skipped.length > 0 ? ` (${r.skipped.length} skipped)` : "";
-  return parts.length === 0 ? `Retro done: nothing new found${skipped}.` : `Retro done: ${parts.join(", ")}${skipped}.`;
+  const note = r.notePath ? ` Note: ${r.notePath}.` : "";
+  return parts.length === 0 ? `Retro done: nothing new found${skipped}.${note}` : `Retro done: ${parts.join(", ")}${skipped}.${note}`;
 }

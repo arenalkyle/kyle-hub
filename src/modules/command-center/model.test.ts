@@ -240,6 +240,10 @@ describe("retroSummaryText", () => {
     expect(retroSummaryText(base)).toBe("Retro done: nothing new found.");
     expect(retroSummaryText({ ...base, skipped: ["a"] })).toBe("Retro done: nothing new found (1 skipped).");
   });
+  it("reports no new runs and the note path", () => {
+    expect(retroSummaryText({ ...base, noNewRuns: { since: "2026-12-01T10:00:00Z" } })).toBe("No new runs since 2026-12-01.");
+    expect(retroSummaryText({ ...base, notePath: "Brain/retros/x.md" })).toBe("Retro done: nothing new found. Note: Brain/retros/x.md.");
+  });
   it("lists what changed", () => {
     expect(retroSummaryText({ ...base, created: [{ id: "T-1", title: "x", type: "rule" }, { id: "T-2", title: "y", type: "rule" }], seenAgain: ["T-0"] }))
       .toBe("Retro done: 2 new tickets, 1 seen again.");

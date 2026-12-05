@@ -125,13 +125,14 @@ The Command Center becomes the office. The room fills most of the screen on ultr
 
 Retro runs: `term/retro/run.ts` detects clusters in run logs and files `finding` tickets.
 
-1. Start with a **grilling sub-step** (Opus, `grilling` skill): open the last retro ticket(s) with the user and ask what they wanted to learn.
-2. Also check why the Command Center says **"No runs yet"** while saying "156 sessions since last retro". If run ingestion is empty or stale, the retro has no input and its output will be thin. Fix ingestion first (`kh logs ingest`, `kh doctor`).
-3. Then pick one of:
-   - (a) a short **retro note** (markdown in the vault: what went wrong, repeat offenders, cost outliers, top 3 suggestions) with tickets only for actionable fixes
-   - (b) better ticket content: evidence excerpts, counts, a concrete proposed rule
-   - (c) both.
-4. UI: retro lives in the HUD chip and the boss popover. The Retro card goes away when the Office backdrop is selected.
+Decided in 22.2 (grilled with the user; implemented):
+
+1. **Purpose.** Turn repeat agent mistakes into rules first; cost and time are a short secondary section.
+2. **Retro note on every run**: `<Brain folder>/retros/YYYY-MM-DD-HHmm.md` in the vault the retro ran for (Brain folder = the brain setting). Frontmatter `type: retro`, window, runs, cost. Fixed sections: Summary, Repeat offenders (top 5: command, count, stderr excerpt, run ids), Cost outliers (top 3), Suggestions (top 3, linking the ticket if filed), Noise (one line). The path is exposed as `RetroStatus.lastNote` for the boss popover (26.2).
+3. **Tickets only when actionable**: a repeated-error ticket is filed only when the LLM (`llm.ts`, Haiku, daily cap, home profile) drafts a concrete **Proposed rule**. LLM off, failing, capped or answering NONE: the cluster goes to Suggestions, no ticket. Body: failing command, up to 3 evidence excerpts with run id, count and window, Proposed rule, link to the note. An open ticket with the same fingerprint (`retro:<signature>`) is updated (counts and evidence between `retro:start`/`retro:end` markers) plus a "Seen again" comment. Permission/sequence/startup proposals (they carry a diff) and user-correction findings keep their old flow; outliers no longer file tickets.
+4. **Clustering**: Bash errors cluster by the failing command prefix (`npm test`, `git push`) plus the stderr excerpt (`err:Bash:cmd=<prefix>:<text>`). The log parser now stores `cmdNorm` on error records and skips a leading `Exit code N` line. A cluster with no command and only an exit code is Noise and never a ticket.
+5. **Ingestion**: retro runs `logs.ingest` itself first. The default profile went stale because nothing ingested: the scheduled `kh maintain` task was never installed (`kh schedule install --yes`) and the kyle-hook was not registered, so only ticket-launched runs and the brief/usage views ingested. With no new runs the retro reports "No new runs since <date>" and writes nothing.
+6. **Trigger stays manual**: the HUD chip shows `Retro N new` (accent from `nudgeAt`) and the running/done/error states; the boss popover (26.2) will link `lastNote`.
 
 ## Phases
 
@@ -145,8 +146,8 @@ Each sub-phase is about half a context of work, has one sub-agent, and is one Li
   - The Brain backdrop keeps its cards.
   - Tests for which cards show per backdrop; update `scripts/cdp-command-center-smoke.mjs`.
 - **22.2 Retro usefulness** (Opus grilling, then Sonnet)
-  - Grill the user on a real retro ticket; fix run ingestion if it's empty; implement the chosen output (note and/or better tickets).
-  - Retro chip in the HUD with running/done/error states.
+  - Done: retro note, actionable-only tickets, command-based clustering, ingest-before-detect (see the Retro section).
+  - Retro chip in the HUD with running/done/error states and an "N new" nudge.
 
 ### Phase 23 — Office v2 model + camera
 

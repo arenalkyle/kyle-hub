@@ -11,6 +11,8 @@ export interface RetroHistoryEntry {
   at: string;
   clusters: string[];
   ticketIds: string[];
+  /** Vault-relative path of the retro note this run wrote. */
+  note?: string;
 }
 
 /** `%LOCALAPPDATA%\kyle-hub\<profile>\retro.json`. */
@@ -52,7 +54,7 @@ export function readRetroState(file: string): RetroState {
   }
   if (!isObj(raw)) return { history: [], applied: [] };
   const history = Array.isArray(raw.history)
-    ? raw.history.filter(isObj).map((h) => ({ at: typeof h.at === "string" ? h.at : "", clusters: strList(h.clusters), ticketIds: strList(h.ticketIds) }))
+    ? raw.history.filter(isObj).map((h) => ({ at: typeof h.at === "string" ? h.at : "", clusters: strList(h.clusters), ticketIds: strList(h.ticketIds), ...(typeof h.note === "string" ? { note: h.note } : {}) }))
     : [];
   const applied: AppliedEntry[] = Array.isArray(raw.applied)
     ? raw.applied.filter(isObj).flatMap((a) =>
@@ -85,14 +87,14 @@ export function writeRetroStateAtomic(file: string, state: RetroState): void {
 }
 
 /** Records a retro: advances the watermark to `now`, appends history, persists atomically. Returns the new state. */
-export function commitRetro(file: string, result: DetectResult, ticketIds: readonly string[], now: Date = new Date()): RetroState {
+export function commitRetro(file: string, result: DetectResult, ticketIds: readonly string[], now: Date = new Date(), note?: string): RetroState {
   const at = now.toISOString();
   const prev = readRetroState(file);
   const next: RetroState = {
     ...prev,
     watermark: at,
     lastRetroAt: at,
-    history: [...prev.history, { at, clusters: result.clusters.map((c) => c.signature), ticketIds: [...ticketIds] }],
+    history: [...prev.history, { at, clusters: result.clusters.map((c) => c.signature), ticketIds: [...ticketIds], ...(note !== undefined ? { note } : {}) }],
   };
   writeRetroStateAtomic(file, next);
   return next;
