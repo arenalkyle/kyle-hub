@@ -2,6 +2,8 @@ import { homedir } from "node:os";
 import { mkdirSync } from "node:fs";
 import { FileSystemAdapter, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { runDoctorChecks } from "./core/ops/environment";
+import { createInsightsService } from "./core/logs/insightsService";
+import type { PriceTable } from "./core/logs/types";
 import { logServiceFromSettings, type CoreSettingsLike } from "./core/logs/hubService";
 import {
   createHubParts,
@@ -43,6 +45,7 @@ const MODULE_LABELS: Record<ModuleId, string> = {
 export default class KyleHubPlugin extends Plugin {
   hub!: Hub;
   private loaded: HubModule[] = [];
+  private insights?: ReturnType<typeof createInsightsService>;
   private readonly contexts = new Map<ModuleId, ModuleContext>();
   readonly sections: SectionRegistry = new Map();
   readonly nav = new NavRegistry();
@@ -60,7 +63,14 @@ export default class KyleHubPlugin extends Plugin {
     parts.settings.load(await this.loadData());
     this.hub = { app: this.app, ...parts, nav: this.nav, save: () => this.saveData(parts.settings.all) };
     const vaultRoot = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.();
-    parts.services.register("logs", logServiceFromSettings(parts.settings.module("core") as CoreSettingsLike, undefined, vaultRoot));
+    const logs = logServiceFromSettings(parts.settings.module("core") as CoreSettingsLike, undefined, vaultRoot);
+    parts.services.register("logs", logs);
+    this.insights = createInsightsService(
+      () => logs,
+      parts.events,
+      () => ((parts.settings.module("core") as CoreSettingsLike).logs?.prices as PriceTable | undefined),
+    );
+    parts.services.register("insights", this.insights);
     this.loaded = await loadModules(this.hub, MODULES, (id) => this.contextFor(id));
     this.addSettingTab(new HubSettingTab(this));
     const paint = (): void => renderNav(this.app, this.nav);
@@ -72,6 +82,8 @@ export default class KyleHubPlugin extends Plugin {
 
   override async onunload(): Promise<void> {
     for (const m of [...this.loaded]) await this.unloadModule(m);
+    this.insights?.dispose();
+    this.hub.services.unregister("insights");
     this.hub.services.unregister("logs");
   }
 

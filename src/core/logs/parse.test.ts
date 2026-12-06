@@ -136,6 +136,15 @@ describe("transcript search records (LOCK-65)", () => {
     expect(calls[1]).not.toHaveProperty("blocked");
   });
 
+  it("keeps a redacted, capped cmdRaw only on risky or blocked calls", () => {
+    const long = `rm -rf ${"x".repeat(300)}`;
+    const recs = run([call("Bash", { command: long }), result("ok"), call("Bash", { command: "git status" }, "tu2"), result("ok", "tu2")]);
+    const calls = recs.filter((r) => r.type === "tool_call");
+    expect((calls[0]?.cmdRaw as string).length).toBe(160);
+    expect(calls[0]?.cmdRaw).toMatch(/^rm -rf x/);
+    expect(calls[1]).not.toHaveProperty("cmdRaw");
+  });
+
   it("scopes searches to whichever configured vault holds them", () => {
     const recs = run([call("Grep", { pattern: "x", path: "D:\\Work\\Brain" }), result("No files found")], { vaultRoot: [VAULT, "D:\\Work"], cwd: "D:\\Work" });
     expect(searches(recs)[0]).toMatchObject({ root: "Brain", vault: "D:\\Work", hits: 0 });

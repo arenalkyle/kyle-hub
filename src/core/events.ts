@@ -30,6 +30,8 @@ export interface HubEvents {
   /** A launched run's session ended and its outcome was recorded. */
   "run:finished": { runId: string; ticketId: string; outcome: string; summary: "agent" | "mechanical" };
   "run:ingested": { runId: string };
+  /** Insight tables may have changed (a run was ingested); re-read with `insights.get`. */
+  "insights:changed": Record<string, never>;
   "retro:completed": { retroId: string };
   /** Score changed for one repo (`key` = repo-map key) or the vault (`key` = `vault`). */
   /** An account crossed the warning level in a window (once per window instance). */

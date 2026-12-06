@@ -9,6 +9,7 @@ type Obj = Record<string, unknown>;
 
 const SEARCH_TOOLS = new Set(["Grep", "Glob"]);
 const MAX_PATTERN = 200;
+const MAX_CMD_RAW = 160;
 
 export interface PendingCall {
   tool: string;
@@ -22,6 +23,8 @@ export interface PendingCall {
   turn: number;
   /** Risk of the raw command line (flags are gone from `cmdNorm`). */
   risk?: CommandRisk;
+  /** Redacted, length-capped raw command line; only copied onto the record when it is risky or blocked. */
+  cmdRaw?: string;
 }
 
 /** Per-transcript parser memory, persisted in state.json so ingest can resume mid-session. */
@@ -125,7 +128,8 @@ function onAssistant(o: Obj, t: string, ctx: ParseCtx): DerivedRecord[] {
     const readVault = rel && tool === "Read" && file ? vaultsOf(ctx).find((v) => toVaultRelative(v, file, ctx.cwd) !== undefined) : undefined;
     const read = rel && tool === "Read" ? { pathRel: rel, ...(readVault !== undefined ? { vault: readVault } : {}), ranged: input.offset !== undefined || input.limit !== undefined } : undefined;
     const risk = cmdNorm !== undefined ? classify(str(input.command) ?? "") : undefined;
-    if (id) ctx.state.pending[id] = { tool, t, turn: ctx.state.turns ?? 0, ...(cmdNorm !== undefined ? { cmdNorm } : {}), ...(search ? { search } : {}), ...(read ? { read } : {}), ...(risk ? { risk } : {}) };
+    const cmdRaw = cmdNorm !== undefined ? redact(str(input.command) ?? "", BUILTIN_RULES).replace(/\s+/g, " ").trim().slice(0, MAX_CMD_RAW) : undefined;
+    if (id) ctx.state.pending[id] = { tool, t, turn: ctx.state.turns ?? 0, ...(cmdRaw ? { cmdRaw } : {}), ...(cmdNorm !== undefined ? { cmdNorm } : {}), ...(search ? { search } : {}), ...(read ? { read } : {}), ...(risk ? { risk } : {}) };
     ctx.state.lastTool = tool;
     if (rel && !read && isWriteTool(tool)) out.push({ type: "file_write", t, pathRel: rel });
   }
@@ -156,6 +160,7 @@ function onUser(o: Obj, t: string, ctx: ParseCtx): DerivedRecord[] {
     if (Number.isFinite(dur) && dur >= 0) rec.durationMs = dur;
     const denied = PERMISSION_DENIED.exec(text);
     if (denied) rec.blocked = true;
+    if (p.cmdRaw && (p.risk || denied)) rec.cmdRaw = p.cmdRaw;
     if (p.read) out.push({ type: "file_read", t: p.t, pathRel: p.read.pathRel, ...(p.read.vault !== undefined ? { vault: p.read.vault } : {}), ...(rec.durationMs !== undefined ? { durationMs: rec.durationMs } : {}), resultTokens, turn, ...(p.read.ranged ? { ranged: true } : {}) });
     out.push(rec);
     if (p.search && ok) {

@@ -175,6 +175,8 @@ export interface ToolCallRecord extends DerivedRecord, CarriedFields {
   risk?: "destructive" | "force" | "bypass";
   /** The result matched a permission-denied message. */
   blocked?: true;
+  /** Redacted raw command (max 160 chars); only on risky or blocked shell calls. */
+  cmdRaw?: string;
 }
 
 /** A Read, in or out of a vault. `ranged` is set when the Read had offset/limit; whole-file reads lack it. */

@@ -7,6 +7,7 @@ import { runStatusDraft } from "./commands/brain/status";
 import { runAccount } from "./commands/account/cli";
 import { runPromote } from "./commands/promote/cli";
 import { runUsage } from "./commands/usage/cli";
+import { runInsights } from "./commands/insights/cli";
 import { runRetro } from "./commands/retro/cli";
 import { defaultOpsDeps, runDoctor, runMaintain, runSchedule } from "./commands/ops/cli";
 import { EXIT, KtError, run as runTickets, type Io } from "./commands/tickets/cli";
@@ -26,7 +27,8 @@ const MAIN = [
   "  gaps [--json]                      grade vault notes, empty searches, missing notes (writes .kyle-hub/gaps/latest.json)",
   "  templates <list|show <id>> [--vault <path>]   editable templates: vault override or shipped default (list marks overrides)",
   "  usage [--account <id>] [--json]    session (5 h) and week usage per account (estimates; run kh logs ingest first)",
-  "  maintain                           ingest -> sweep -> tickets expire (run by the scheduled task)",
+  "  insights [commands|files|tools|blocked|risky] [--repo r] [--since 7d|24h|30d|ISO] [--account id] [--limit n] [--json]   where tool output cost goes (carried cost; run kh logs ingest first)",
+  "  maintain                          ingest -> sweep -> tickets expire (run by the scheduled task)",
   "  schedule <install|uninstall|status> [--yes]   Task Scheduler task kyle-hub-maintain (no admin)",
   "  doctor                              cleanupPeriodDays, hooks, scheduled task, log dirs",
 ].join("\n");
@@ -106,6 +108,14 @@ export async function runKh(argv: string[], io: Io, transport?: LinearTransport)
   if (cmd === "usage") {
     try {
       return await runUsage(argv.slice(1), io);
+    } catch (e) {
+      io.err(`kh: ${(e as Error).message}`);
+      return e instanceof KtError ? e.code : EXIT.remote;
+    }
+  }
+  if (cmd === "insights") {
+    try {
+      return await runInsights(argv.slice(1), io);
     } catch (e) {
       io.err(`kh: ${(e as Error).message}`);
       return e instanceof KtError ? e.code : EXIT.remote;

@@ -167,6 +167,8 @@ export interface RetroService {
 
 import type { BrainService } from "./brain/service";
 export type { BrainService };
+import type { InsightsService } from "./logs/insightsService";
+export type { InsightsService };
 import type { CcDataService } from "./domain/ccData";
 export type { CcDataService };
 
@@ -175,6 +177,7 @@ export interface Services {
   tickets: TicketService;
   sessions: SessionService;
   logs: LogService;
+  insights: InsightsService;
   attention: AttentionService;
   retro: RetroService;
   brain: BrainService;

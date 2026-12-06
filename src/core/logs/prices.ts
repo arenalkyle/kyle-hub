@@ -58,4 +58,4 @@ export function costOf(price: ModelPrice, t: { inputTokens: number; outputTokens
 }
 
 /** Bump when the transcript parser's output changes (new record fields), so retained transcripts are re-parsed once. */
-export const PARSE_VERSION = 2;
+export const PARSE_VERSION = 3;
