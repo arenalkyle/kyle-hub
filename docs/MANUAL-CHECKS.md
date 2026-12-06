@@ -429,3 +429,15 @@ Live data (26.2)
 - [ ] Reception: "New Claude session" asks "Really start...?" and only starts after "Yes, go" (Cancel backs out); the new session appears in the terminal and as a walking-in worker. With a queue, "Launch <ticket>" asks the same way.
 - [ ] Arcade shows sessions closed today (resets on a new day); vending and coffee quips sometimes mention today's spend.
 - [ ] With a module off (for example no terminal), the matching popover says it is off instead of failing.
+
+## Agent insights (28.1, LOCK-91)
+
+- [ ] Command palette "Command center: open insights" opens a tab titled "Agent insights"; running it again focuses the same tab.
+- [ ] The Command Center HUD has an "Insights" chip that opens the view; in the office, the server closet popover has "Open agent insights".
+- [ ] Header shows runs, cost and carried cost; the range buttons (24h, 7d, 30d, default 7d) and the repo and account dropdowns change the tables.
+- [ ] Tabs Commands, Files, Tools, Blocked, Risky each show rows; Proposals says "Coming in retro v2".
+- [ ] Clicking a column header sorts (arrow shows direction, second click reverses); each tab keeps its own sort when you switch away and back.
+- [ ] Tokens read like 1.2k / 3.4M and dollars like $0.21; Risky shows coloured destructive, bypass and force tags.
+- [ ] Clicking a row expands its sessions (start time, repo, cost, ticket); expanded rows stay open after a refresh or tab switch.
+- [ ] Readable in both light and dark themes.
+- [ ] With the logs off, the view says there are no insights instead of failing.

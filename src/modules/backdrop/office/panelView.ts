@@ -11,6 +11,7 @@ export interface PanelActions {
   data(): CcSnapshot;
   subscribe(cb: () => void): () => void;
   runRetro(): void;
+  openInsights(): void;
   openNote(path: string): void;
   openTickets(): void;
   canStartSession(): boolean;
@@ -25,6 +26,7 @@ export const noActions: PanelActions = {
   data: () => ({ at: 0 }),
   subscribe: () => () => undefined,
   runRetro: () => undefined,
+  openInsights: () => undefined,
   openNote: () => undefined,
   openTickets: () => undefined,
   canStartSession: () => false,
@@ -115,6 +117,7 @@ export function createPanels(popover: Popover, a: PanelActions, papers: () => nu
         switch (btn) {
           case "tickets": a.openTickets(); popover.close(); return;
           case "retro-run": a.runRetro(); return;
+          case "insights": a.openInsights(); popover.close(); return;
           case "retro-note": {
             const path = a.data().retro?.lastNote;
             if (path) a.openNote(path);

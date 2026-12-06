@@ -134,6 +134,7 @@ function start(): void {
     data: () => fake,
     subscribe: () => () => undefined,
     runRetro: () => console.log("run retro"),
+    openInsights: () => console.log("open insights"),
     openNote: (p) => console.log(`open note ${p}`),
     openTickets: () => console.log("open tickets"),
     canStartSession: () => true,

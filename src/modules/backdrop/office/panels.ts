@@ -48,7 +48,7 @@ export function systemPanel(d: CcSnapshot): PanelModel {
       { label: "GPU power", value: `${Math.round(s.gpu.powerW)} W` },
     );
   }
-  return { title: s.gpu ? `System · ${s.gpu.name}` : "System", notes: [], rows, buttons: [] };
+  return { title: s.gpu ? `System · ${s.gpu.name}` : "System", notes: [], rows, buttons: [{ id: "insights", text: "Open agent insights" }] };
 }
 
 export function brainPanel(d: CcSnapshot): PanelModel {

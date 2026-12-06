@@ -11,6 +11,8 @@ export interface CcDataStore extends CcDataService {
   publish(patch: Partial<Omit<CcSnapshot, "at">>): void;
   /** The view registers what "Run retro" does while it is open. */
   setRetroRunner(run: (() => void) | undefined): void;
+  /** The module registers what "open insights" does. */
+  setInsightsOpener(open: (() => void) | undefined): void;
   /** Counts a terminal session that ended (resets when the local day changes). */
   sessionEnded(now?: Date): void;
 }
@@ -19,6 +21,7 @@ export function createCcDataStore(): CcDataStore {
   let snap: CcSnapshot = { at: Date.now() };
   const subs = new Set<() => void>();
   let runner: (() => void) | undefined;
+  let insights: (() => void) | undefined;
   let closed = { day: dayKey(new Date()), n: 0 };
   const emit = (): void => {
     snap = { ...snap, at: Date.now() };
@@ -37,6 +40,10 @@ export function createCcDataStore(): CcDataStore {
       return () => subs.delete(cb);
     },
     runRetro: () => runner?.(),
+    openInsights: () => insights?.(),
+    setInsightsOpener(open) {
+      insights = open;
+    },
     publish(patch) {
       snap = { ...snap, ...patch };
       emit();

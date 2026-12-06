@@ -472,6 +472,7 @@ export class CommandCenterView extends ItemView {
     const rs = this.retro?.state === "ok" ? this.retro.value : undefined;
     const since = rs?.sessionsSince ?? 0;
     const retroText = run?.state === "running" ? "Retro…" : run?.state === "done" ? "Retro done" : run?.state === "error" ? "Retro failed" : since > 0 ? `Retro ${since} new` : "Retro";
+    chip("Insights", () => this.store?.openInsights());
     chip(retroText, () => this.runRetro(), run ? `is-${run.state}` : rs && since >= rs.nudgeAt ? "is-accent" : "");
   }
 

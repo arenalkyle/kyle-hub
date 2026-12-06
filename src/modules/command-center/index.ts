@@ -7,6 +7,7 @@ import { vaultProfileOf } from "../../core/profile";
 import type { CommandCenterReader } from "./model";
 import { planBrainLeafMigration } from "../../core/domain/brainMenu";
 import { createCcDataStore } from "./ccData";
+import { INSIGHTS_VIEW_TYPE, InsightsView } from "./insightsView";
 import { COMMAND_CENTER_VIEW_TYPE, CommandCenterView, LEGACY_BRAIN_VIEW_TYPE } from "./view";
 
 /** Services are looked up on every refresh: a module that is off shows as disabled. */
@@ -29,6 +30,13 @@ async function openCommandCenter(hub: Hub): Promise<void> {
   void ws.revealLeaf(leaf);
 }
 
+async function openInsights(hub: Hub): Promise<void> {
+  const ws = hub.app.workspace;
+  const leaf = ws.getLeavesOfType(INSIGHTS_VIEW_TYPE)[0] ?? ws.getLeaf("tab");
+  await leaf.setViewState({ type: INSIGHTS_VIEW_TYPE, active: true });
+  void ws.revealLeaf(leaf);
+}
+
 /** `rateUnit` is the Brain Vitals menu choice; `fps` is shared with the 3D brain (LOCK-67). */
 export const commandCenterSettings: ModuleSettingsDef = {
   id: "commandCenter",
@@ -48,6 +56,10 @@ export const commandCenterModule: HubModule = {
     ctx.register(() => hub.services.unregister("ccData"));
     ctx.register(hub.events.on("session:ended", () => store.sessionEnded()));
     ctx.registerView(COMMAND_CENTER_VIEW_TYPE, (leaf) => new CommandCenterView(leaf, hub, () => readerFrom(hub.services, () => vaultProfileOf(hub.settings.module("core"))), focusTicket, store));
+    ctx.registerView(INSIGHTS_VIEW_TYPE, (leaf) => new InsightsView(leaf, hub));
+    store.setInsightsOpener(() => void openInsights(hub));
+    ctx.register(() => store.setInsightsOpener(undefined));
+    ctx.addCommand({ id: "command-center-open-insights", name: "Command center: open insights", callback: () => void openInsights(hub) });
     const open = (): void => void openCommandCenter(hub);
     ctx.addRibbonIcon("layout-dashboard", "Open command center", open);
     ctx.addNavItem({ id: "command-center", label: "Command Center", icon: "layout-dashboard", viewType: COMMAND_CENTER_VIEW_TYPE, order: 0, open });

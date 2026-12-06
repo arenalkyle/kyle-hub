@@ -76,6 +76,7 @@ export function mountOffice(el: HTMLElement, hub: Hub, opts: OfficeMountOptions)
     data: () => cc?.snapshot() ?? { at: 0 },
     subscribe: (cb) => cc?.subscribe(cb) ?? (() => undefined),
     runRetro: () => cc?.runRetro(),
+    openInsights: () => cc?.openInsights(),
     openNote: (path) => void hub.app.workspace.openLinkText(path, "", "tab"),
     openTickets: () => hub.nav.list().find((i) => i.id === "tickets")?.open(),
     canStartSession: () => hub.services.get("sessions") !== undefined,

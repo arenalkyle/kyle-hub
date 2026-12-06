@@ -84,4 +84,6 @@ export interface CcDataService {
   subscribe(cb: () => void): () => void;
   /** Starts the retro (same action as the HUD chip); progress shows in `snapshot().retro.run`. No-op while one runs. */
   runRetro(): void;
+  /** Opens the Agent insights view (command center module); no-op while that module is off. */
+  openInsights(): void;
 }
