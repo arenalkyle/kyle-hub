@@ -4,8 +4,10 @@ import { accountsOf } from "../../core/accounts";
 import type { InsightsResult } from "../../core/logs/insights";
 import type { RunIndexEntry } from "../../core/logs/types";
 import { vaultProfileOf } from "../../core/profile";
+import { createInsightsRefresh, formatAgo, type InsightsRefresh } from "./insightsRefresh";
 import {
   COLUMNS,
+  applyRefresh,
   RANGES,
   TABS,
   TAB_LABELS,
@@ -33,6 +35,12 @@ import {
 
 export const INSIGHTS_VIEW_TYPE = "kh-insights";
 
+interface Loaded {
+  result: InsightsResult;
+  runs: RunIndexEntry[];
+  scope: RunIndexEntry[];
+}
+
 interface RowEls {
   tr: HTMLElement;
   detail?: HTMLElement;
@@ -44,7 +52,14 @@ export class InsightsView extends ItemView {
   private result: InsightsResult | undefined;
   private runs = new Map<string, RunIndexEntry>();
   private options = { repos: [] as string[], accounts: [] as string[] };
-  private seq = 0;
+  private ctl: InsightsRefresh | undefined;
+  private statusEl!: HTMLElement;
+  private errorEl!: HTMLElement;
+  private agoTimer: number | undefined;
+  private io: IntersectionObserver | undefined;
+  private flashTimers = new Set<number>();
+  private restoring = false;
+  private lastError: string | undefined;
   private offs: (() => void)[] = [];
   private totalsEl!: HTMLElement;
   private repoSel!: HTMLSelectElement;
@@ -69,16 +84,19 @@ export class InsightsView extends ItemView {
     const root = this.contentEl;
     root.empty();
     root.addClass("kh-cc-insights");
-    this.totalsEl = root.createDiv({ cls: "kh-cc-insights-totals" });
+    const head = root.createDiv({ cls: "kh-cc-insights-head" });
+    this.totalsEl = head.createDiv({ cls: "kh-cc-insights-totals" });
+    this.statusEl = head.createDiv({ cls: "kh-cc-insights-status" });
+    this.errorEl = root.createDiv({ cls: "kh-cc-insights-error" });
     const bar = root.createDiv({ cls: "kh-cc-insights-filters" });
     this.repoSel = bar.createEl("select", { cls: "dropdown" });
-    this.repoSel.onchange = () => this.apply(setFilter(this.state, { repo: this.repoSel.value || undefined }));
+    this.repoSel.onchange = () => this.change(setFilter(this.state, { repo: this.repoSel.value || undefined }));
     this.accountSel = bar.createEl("select", { cls: "dropdown" });
-    this.accountSel.onchange = () => this.apply(setFilter(this.state, { accountId: this.accountSel.value || undefined }));
+    this.accountSel.onchange = () => this.change(setFilter(this.state, { accountId: this.accountSel.value || undefined }));
     const ranges = bar.createDiv({ cls: "kh-cc-insights-ranges" });
     for (const r of RANGES) {
       const b = ranges.createEl("button", { text: r, cls: "kh-cc-insights-range" });
-      b.onclick = () => this.apply(setFilter(this.state, { range: r }));
+      b.onclick = () => this.change(setFilter(this.state, { range: r }));
       this.rangeBtns.set(r, b);
     }
     const tabs = root.createDiv({ cls: "kh-cc-insights-tabs" });
@@ -92,53 +110,124 @@ export class InsightsView extends ItemView {
     }
     this.bodyEl = root.createDiv({ cls: "kh-cc-insights-body" });
     this.bodyEl.addEventListener("scroll", () => {
-      this.state = setScroll(this.state, this.bodyEl.scrollTop);
+      if (!this.restoring) this.state = setScroll(this.state, this.bodyEl.scrollTop);
     });
-    const svc = this.hub.services.get("insights");
-    if (svc) this.offs.push(svc.onChange(() => void this.refresh()));
+    const { events, services } = this.hub;
+    this.ctl = createInsightsRefresh<Loaded | undefined>({
+      now: () => Date.now(),
+      timers: { setTimeout: (fn, ms) => window.setTimeout(fn, ms), clearTimeout: (h) => window.clearTimeout(h), setInterval: (fn, ms) => window.setInterval(fn, ms), clearInterval: (h) => window.clearInterval(h) },
+      fetch: () => this.loadData(),
+      apply: (v) => this.applyLoaded(v),
+      onError: (e) => {
+        console.error("kyle-hub: insights refresh failed", e);
+        this.lastError = e instanceof Error ? e.message : String(e);
+        this.paintStatus();
+      },
+      onBusy: (busy) => this.statusEl.toggleClass("is-busy", busy),
+      invalidate: () => services.get("insights")?.invalidate(),
+      indexStamp: () => services.get("logs")?.indexMtimeMs?.() ?? 0,
+      liveSessions: () =>
+        (services.get("sessions")?.list() ?? []).flatMap((x) => (x.kind === "claude" && x.state !== "exited" && x.state !== "finished" && x.claudeSessionId ? [x.claudeSessionId] : [])),
+      ingest: (id) => services.get("logs")?.ingest({ sessionId: id }) ?? Promise.resolve(),
+      ingestBusy: () => services.get("logs")?.ingestBusy?.() ?? false,
+    });
+    const poke = (): void => this.ctl?.trigger();
+    this.offs.push(events.on("insights:changed", poke), events.on("retro:completed", poke));
+    // A session ending ingests (which announces run:ingested); the extra nudge covers sessions that end without new data.
+    this.offs.push(events.on("session:ended", poke));
+    this.io = new IntersectionObserver(() => this.syncVisible());
+    this.io.observe(this.containerEl);
+    const onDoc = (): void => this.syncVisible();
+    document.addEventListener("visibilitychange", onDoc);
+    this.offs.push(() => document.removeEventListener("visibilitychange", onDoc));
     this.render();
-    await this.refresh();
+    this.syncVisible();
+    this.ctl.refreshNow();
   }
 
   override async onClose(): Promise<void> {
-    this.seq++;
+    this.ctl?.dispose();
+    this.ctl = undefined;
+    this.io?.disconnect();
+    this.io = undefined;
+    this.stopAgo();
+    this.flashTimers.forEach((t) => window.clearTimeout(t));
+    this.flashTimers.clear();
     this.offs.forEach((o) => o());
     this.offs = [];
   }
 
-  private apply(next: InsightsViewState): void {
-    this.state = next;
-    this.render();
-    void this.refresh();
+  private syncVisible(): void {
+    const shown = !document.hidden && this.containerEl.isShown();
+    this.ctl?.setVisible(shown);
+    if (shown) {
+      this.paintStatus();
+      this.agoTimer ??= window.setInterval(() => this.paintStatus(), 1000);
+    } else this.stopAgo();
   }
 
-  /** Loads insights and runs for the current filter; stale answers are dropped. */
-  async refresh(): Promise<void> {
+  private stopAgo(): void {
+    if (this.agoTimer !== undefined) window.clearInterval(this.agoTimer);
+    this.agoTimer = undefined;
+  }
+
+  private paintStatus(): void {
+    const at = this.ctl?.lastUpdated();
+    this.statusEl.setText(at === undefined ? "" : `Updated ${formatAgo(Date.now() - at)}`);
+    this.errorEl.setText(this.lastError ? `Refresh failed (${this.lastError}); showing the last data.` : "");
+  }
+
+  private change(next: InsightsViewState): void {
+    this.state = next;
+    this.render();
+    this.ctl?.refreshNow();
+  }
+
+  /** Loads insights and runs for the current filter (the `since` bound is minute-aligned so the service cache can hit). */
+  private async loadData(): Promise<Loaded | undefined> {
     const svc = this.hub.services.get("insights");
     const logs = this.hub.services.get("logs");
-    if (!svc || !logs) {
-      this.result = undefined;
-      this.render();
-      return;
-    }
-    const seq = ++this.seq;
+    if (!svc || !logs) return undefined;
     const profile = vaultProfileOf(this.hub.settings.module("core"));
-    const f = toInsightsFilter(this.state.filter, Date.now(), profile);
-    try {
-      const [result, runs, scope] = await Promise.all([svc.get(f), logs.runs({ profile, ...(f.since ? { since: f.since } : {}), ...(f.repo ? { repo: f.repo } : {}), ...(f.accountId ? { accountId: f.accountId } : {}) }), logs.runs({ profile, ...(f.since ? { since: f.since } : {}) })]);
-      if (seq !== this.seq) return;
-      this.result = result;
-      this.runs = new Map(runs.map((r) => [r.runId, r]));
-      this.options = filterOptions(scope);
-    } catch (e) {
-      if (seq !== this.seq) return;
-      console.error("kyle-hub: insights refresh failed", e);
-      this.result = undefined;
-    }
+    const f = toInsightsFilter(this.state.filter, Math.floor(Date.now() / 60_000) * 60_000, profile);
+    const [result, runs, scope] = await Promise.all([svc.get(f), logs.runs({ profile, ...(f.since ? { since: f.since } : {}), ...(f.repo ? { repo: f.repo } : {}), ...(f.accountId ? { accountId: f.accountId } : {}) }), logs.runs({ profile, ...(f.since ? { since: f.since } : {}) })]);
+    return { result, runs, scope };
+  }
+
+  private applyLoaded(v: Loaded | undefined): void {
+    this.lastError = undefined;
+    if (v) {
+      this.result = v.result;
+      this.runs = new Map(v.runs.map((r) => [r.runId, r]));
+      this.options = filterOptions(v.scope);
+      this.state = applyRefresh(this.state, v.result);
+    } else this.result = undefined;
     this.render();
+    this.paintStatus();
+  }
+
+  private flash(td: HTMLElement): void {
+    td.classList.remove("is-flash");
+    void td.offsetWidth;
+    td.classList.add("is-flash");
+    const t = window.setTimeout(() => {
+      td.classList.remove("is-flash");
+      this.flashTimers.delete(t);
+    }, 1000);
+    this.flashTimers.add(t);
   }
 
   private render(): void {
+    this.restoring = true;
+    try {
+      this.draw();
+    } finally {
+      // Layout-driven scroll events arrive after this frame; ignore them so they cannot overwrite the saved position.
+      requestAnimationFrame(() => requestAnimationFrame(() => (this.restoring = false)));
+    }
+  }
+
+  private draw(): void {
     const { state, result } = this;
     const t = result?.totals;
     this.totalsEl.setText(t ? `${t.runs} runs · ${formatUsd(t.costUsd)} cost · ${formatUsd(t.carriedUsd)} carried` : "");
@@ -223,6 +312,7 @@ export class InsightsView extends ItemView {
       const key = rowKey(tab, row);
       keep.add(key);
       let els = this.rows.get(key);
+      const fresh = !els;
       if (!els) {
         const tr = document.createElement("tr");
         tr.className = "kh-cc-insights-row";
@@ -248,7 +338,9 @@ export class InsightsView extends ItemView {
             td.createSpan({ cls: `kh-cc-insights-tag is-${text}`, text });
           }
         } else if (td.textContent !== text) {
+          const had = td.textContent !== "";
           td.textContent = text;
+          if (!fresh && had && c.numeric) this.flash(td);
           td.title = i === 0 ? text : "";
         }
       });

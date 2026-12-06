@@ -7,6 +7,8 @@ export interface InsightsService {
   get(filter?: InsightsFilter): Promise<InsightsResult>;
   /** Fires (after the cache is dropped) whenever new log data may change the tables; returns an unsubscribe function. */
   onChange(cb: () => void): () => void;
+  /** Drops the cache and notifies like a `run:ingested` would; for changes the plugin cannot see (ingest by another process). */
+  invalidate(): void;
 }
 
 const filterKey = (f: InsightsFilter): string => JSON.stringify([f.repo ?? null, f.accountId ?? null, f.profile ?? null, f.since ?? null]);
@@ -26,7 +28,7 @@ export async function collectInsights(svc: Pick<LogService, "runs" | "records">,
 export function createInsightsService(logs: () => Pick<LogService, "runs" | "records">, events: Pick<EventBus, "on" | "emit">, prices: () => PriceTable | undefined = () => undefined): InsightsService & { dispose(): void } {
   const cache = new Map<string, Promise<InsightsResult>>();
   const listeners = new Set<() => void>();
-  const off = events.on("run:ingested", () => {
+  const invalidate = (): void => {
     cache.clear();
     for (const cb of [...listeners]) {
       try {
@@ -36,8 +38,10 @@ export function createInsightsService(logs: () => Pick<LogService, "runs" | "rec
       }
     }
     events.emit("insights:changed", {});
-  });
+  };
+  const off = events.on("run:ingested", invalidate);
   return {
+    invalidate,
     get(filter = {}) {
       const key = filterKey(filter);
       let hit = cache.get(key);

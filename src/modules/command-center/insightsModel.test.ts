@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { InsightsResult } from "../../core/logs/insights";
 import type { RunIndexEntry } from "../../core/logs/types";
-import { applySort, COLUMNS, defaultSort, filterOptions, formatTokens, formatUsd, initialState, rowKey, sessionsFor, setFilter, setTab, sortOf, tabRows, toggleExpanded, toggleSort, toInsightsFilter } from "./insightsModel";
+import { applyRefresh, applySort, COLUMNS, defaultSort, filterOptions, formatTokens, formatUsd, initialState, rowKey, sessionsFor, setFilter, setTab, sortOf, tabRows, toggleExpanded, toggleSort, toInsightsFilter } from "./insightsModel";
 
 const cmd = (key: string, calls: number, carriedUsd = 0) => ({ key, calls, runs: 1, failures: 0, resultTokens: calls * 100, carriedUsd, runIds: ["a"] });
 const run = (runId: string, start: string, extra: Partial<RunIndexEntry> = {}): RunIndexEntry => ({ runId, sessionId: runId, profile: "home", start, durationMs: 0, costUsd: 0, toolCalls: 0, errors: 0, denials: 0, ...extra }) as RunIndexEntry;
@@ -70,5 +70,23 @@ describe("filters and sessions", () => {
   it("tabRows sorts a result table", () => {
     const res = { commands: [cmd("x", 1), cmd("y", 9)], files: [], tools: [], blocked: [], risky: [], totals: { runs: 0, costUsd: 0, carriedUsd: 0 } } as InsightsResult;
     expect(tabRows(res, "commands", { key: "calls", dir: "desc" }).map((r) => r.key)).toEqual(["y", "x"]);
+  });
+});
+
+describe("applyRefresh", () => {
+  const result = (keys: string[]) => ({ commands: keys.map((k) => cmd(k, 1)), files: [], tools: [], blocked: [], risky: [] }) as unknown as InsightsResult;
+  it("keeps tab, sorts, filter and scroll and prunes vanished expanded keys", () => {
+    let s = setTab(initialState(), "tools");
+    s = toggleSort(s, "tools", "calls");
+    s = setFilter(s, { repo: "r", range: "30d" });
+    s = { ...s, scroll: 240 };
+    s = toggleExpanded(toggleExpanded(s, rowKey("commands", { key: "gone" })), rowKey("commands", { key: "stay" }));
+    const next = applyRefresh(s, result(["stay", "new"]));
+    expect(next.expanded).toEqual(["commands:stay"]);
+    expect({ ...next, expanded: [] }).toEqual({ ...s, expanded: [] });
+  });
+  it("returns the same state when nothing vanished", () => {
+    const s = toggleExpanded(initialState(), "commands:a");
+    expect(applyRefresh(s, result(["a"]))).toBe(s);
   });
 });

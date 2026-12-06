@@ -52,6 +52,8 @@ export interface IngestResult {
   records: number;
   /** Transcript/hook lines that were not mapped to a derived record (unknown types, malformed JSON). */
   skipped: number;
+  /** Runs whose files this pass appended to (absent when none). */
+  runIds?: string[];
 }
 
 /** One line of `<profile>/index.jsonl`: a summary of one run, rewritten by ingest. */
@@ -106,6 +108,10 @@ export interface UsageEvent {
 
 export interface LogService {
   ingest(opts?: IngestOptions): Promise<IngestResult>;
+  /** True while an ingest is running (set by the plugin's event-emitting wrapper). */
+  ingestBusy?(): boolean;
+  /** Latest mtime (ms) of the run index files, 0 when none exist; lets a view notice ingests done by another process. */
+  indexMtimeMs?(): number;
   appendHookEvent(event: HookEvent): void;
   /** Appends a `human_open` record to the profile's human spool; never throws. */
   appendHumanOpen(event: HumanOpenEvent): void;

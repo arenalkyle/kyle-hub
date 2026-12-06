@@ -197,3 +197,14 @@ export function filterOptions(runs: readonly RunIndexEntry[]): { repos: string[]
 export function sessionsFor(row: { runIds: readonly string[] }, runs: ReadonlyMap<string, RunIndexEntry>): RunIndexEntry[] {
   return row.runIds.map((id) => runs.get(id)).filter((r): r is RunIndexEntry => r !== undefined).sort((a, b) => b.start.localeCompare(a.start));
 }
+
+/**
+ * State after a refresh delivered `result`: everything the user set (tab, sorts, filter, scroll) is kept; expanded keys
+ * whose row no longer exists in any table are dropped. Returns the same object when nothing was pruned.
+ */
+export function applyRefresh(s: InsightsViewState, result: InsightsResult): InsightsViewState {
+  const live = new Set<string>();
+  for (const tab of Object.keys(COLUMNS) as TableTab[]) for (const r of result[tab] as Row[]) live.add(rowKey(tab, r));
+  const expanded = s.expanded.filter((k) => live.has(k));
+  return expanded.length === s.expanded.length ? s : { ...s, expanded };
+}

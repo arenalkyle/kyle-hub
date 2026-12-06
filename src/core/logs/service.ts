@@ -7,7 +7,7 @@ import { BUILTIN_RULES, makeRedactor, redact } from "../redact";
 import { parseTranscriptLine, type ParseState } from "./parse";
 import { readSpoolSince } from "./spool";
 import { PARSE_VERSION, PRICES_VERSION } from "./prices";
-import { countSince as countIndexSince, mergeIndex, queryRuns, readIndex, spendByDay as spendIndexByDay, summarizeRun, writeIndexAtomic } from "./runIndex";
+import { INDEX_FILE, countSince as countIndexSince, mergeIndex, queryRuns, readIndex, spendByDay as spendIndexByDay, summarizeRun, writeIndexAtomic } from "./runIndex";
 import { DEFAULT_RETENTION, sweepProfile, type RetentionPolicy, type SweepResult } from "./retention";
 import { PROFILES, type AccessRecord, type DerivedRecord, type HookEvent, type HumanOpenEntry, type HumanOpenEvent, type IngestOptions, type IngestResult, type LogService, type PriceTable, type Profile, type RepoMapEntry, type RunIndexEntry, type RunMeta, type RunQuery, type SpendDay, type UsageEvent } from "./types";
 
@@ -238,6 +238,18 @@ export class FileLogService implements LogService {
       for (const file of await listTranscripts(dir)) out.push({ file, accountId });
     }
     return out;
+  }
+
+  indexMtimeMs(): number {
+    let latest = 0;
+    for (const p of PROFILES) {
+      try {
+        latest = Math.max(latest, fs.statSync(path.join(this.dirFor(p), INDEX_FILE)).mtimeMs);
+      } catch {
+        /* no index yet */
+      }
+    }
+    return latest;
   }
 
   private dirFor(profile: Profile): string {
@@ -591,6 +603,7 @@ export class FileLogService implements LogService {
       touched.push(runId);
     }
     result.runsUpdated += touched.length;
+    if (touched.length > 0) result.runIds = [...(result.runIds ?? []), ...touched];
     return touched;
   }
 }

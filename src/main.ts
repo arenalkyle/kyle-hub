@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { mkdirSync } from "node:fs";
 import { FileSystemAdapter, Notice, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { runDoctorChecks } from "./core/ops/environment";
+import { withIngestEvents } from "./core/logs/emitting";
 import { createInsightsService } from "./core/logs/insightsService";
 import type { PriceTable } from "./core/logs/types";
 import { logServiceFromSettings, type CoreSettingsLike } from "./core/logs/hubService";
@@ -63,7 +64,7 @@ export default class KyleHubPlugin extends Plugin {
     parts.settings.load(await this.loadData());
     this.hub = { app: this.app, ...parts, nav: this.nav, save: () => this.saveData(parts.settings.all) };
     const vaultRoot = (this.app.vault.adapter as { getBasePath?: () => string }).getBasePath?.();
-    const logs = logServiceFromSettings(parts.settings.module("core") as CoreSettingsLike, undefined, vaultRoot);
+    const logs = withIngestEvents(logServiceFromSettings(parts.settings.module("core") as CoreSettingsLike, undefined, vaultRoot), parts.events);
     parts.services.register("logs", logs);
     this.insights = createInsightsService(
       () => logs,

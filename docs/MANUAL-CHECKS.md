@@ -441,3 +441,14 @@ Live data (26.2)
 - [ ] Clicking a row expands its sessions (start time, repo, cost, ticket); expanded rows stay open after a refresh or tab switch.
 - [ ] Readable in both light and dark themes.
 - [ ] With the logs off, the view says there are no insights instead of failing.
+
+Live updates (28.2, LOCK-92):
+
+- [ ] With the view open and a Claude session running, numbers in Commands/Tools climb within about 30 s without any click; changed numbers flash briefly and unchanged rows do not flicker.
+- [ ] "Updated Ns ago" ticks every second and resets after a refresh; a small spinner shows while loading.
+- [ ] Run `kh maintain` (or `kh logs ingest`) in a terminal outside Obsidian: the view updates within about 15 s.
+- [ ] Switch to another tab for a minute while a session runs, then come back: the view refreshes immediately.
+- [ ] Sort, tab, filter, expanded rows and scroll position all survive refreshes; an expanded row that disappears from the data is dropped silently.
+- [ ] Ending a session or finishing a retro refreshes the view; a burst of runs causes one refresh, not a flicker per run.
+- [ ] Break the logs folder temporarily: an inline error appears and the last data stays visible.
+- [ ] Closing the tab leaves no timers behind (no ingest activity from it afterwards).
