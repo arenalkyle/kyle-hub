@@ -40,6 +40,8 @@ function isBrainHandle(h: SceneHandle): h is BrainHandle {
   return typeof (h as Partial<BrainHandle>).focusFolder === "function";
 }
 
+const BUMP_DEBOUNCE_MS = 300;
+
 const BUS_EVENTS = [
   "ticket:created",
   "ticket:status-changed",
@@ -59,6 +61,8 @@ const BUS_EVENTS = [
 export class CommandCenterView extends ItemView {
   private offs: (() => void)[] = [];
   private timer: number | null = null;
+  /** Trailing debounce for bus events: an ingest emits one `run:ingested` per run, and each would start a full load. */
+  private bumpTimer: number | null = null;
   private isOpen = false;
   private seq = 0;
   private sysEl: HTMLElement | null = null;
@@ -127,7 +131,13 @@ export class CommandCenterView extends ItemView {
     this.scroller =this.contentEl.createDiv({ cls: "kh-command-center-scroll" });
     this.scroller.createEl("h3", { text: "Command Center", cls: "kh-command-center-title" });
     this.scroller.createDiv({ text: "Loading…" });
-    const bump = (): void => void this.refresh();
+    const bump = (): void => {
+      if (this.bumpTimer !== null) window.clearTimeout(this.bumpTimer);
+      this.bumpTimer = window.setTimeout(() => {
+        this.bumpTimer = null;
+        void this.refresh();
+      }, BUMP_DEBOUNCE_MS);
+    };
     for (const ev of BUS_EVENTS) this.offs.push(this.hub.events.on(ev, bump));
     const gaps = this.hub.services.get("gaps");
     if (gaps) this.offs.push(gaps.onChange(bump));
@@ -159,6 +169,8 @@ export class CommandCenterView extends ItemView {
     this.offs = [];
     if (this.timer !== null) window.clearInterval(this.timer);
     this.timer = null;
+    if (this.bumpTimer !== null) window.clearTimeout(this.bumpTimer);
+    this.bumpTimer = null;
   }
 
   private async refresh(): Promise<void> {
