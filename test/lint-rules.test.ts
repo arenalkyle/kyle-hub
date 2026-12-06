@@ -1,6 +1,6 @@
 import { ESLint } from "eslint";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 const root = path.resolve(__dirname, "..");
 const eslint = new ESLint({ cwd: root });
@@ -11,6 +11,11 @@ async function lint(file: string, code: string) {
 }
 
 describe("architecture lint rules", () => {
+  // ESLint's first lintText loads the config and plugins (~10 s under full-suite load); pay it once here.
+  beforeAll(async () => {
+    await lint("src/core/warmup.ts", "export const w = 1;\n");
+  }, 60_000);
+
   it("fails a cross-module import (tickets -> term)", async () => {
     const m = await lint("src/modules/tickets/src/fixture.ts", 'import { x } from "../../term/src/session-manager";\nexport const y = x;\n');
     expect(m.length).toBe(1);
