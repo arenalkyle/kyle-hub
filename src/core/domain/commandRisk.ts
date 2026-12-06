@@ -168,9 +168,27 @@ function classifySegment(seg: Seg, nextSeg: Seg | undefined): CommandRisk | unde
   return risk;
 }
 
+/** Drop heredoc bodies and PowerShell here-strings: their text is data, not commands. */
+export function stripHeredocs(cmd: string): string {
+  const out = cmd.replace(/@(['"])\r?\n[\s\S]*?\r?\n\1@/g, '""');
+  const kept: string[] = [];
+  let end: { tag: string; dash: boolean } | null = null;
+  for (const line of out.split("\n")) {
+    if (end) {
+      const t = end.dash ? line.trim() : line.replace(/\r$/, "");
+      if (t === end.tag) end = null;
+      continue;
+    }
+    kept.push(line);
+    const m = /(?<!<)<<(-?)\s*(?:'([^'\n]+)'|"([^"\n]+)"|([A-Za-z_]\w*))(?!<)/.exec(line);
+    if (m) end = { tag: (m[2] ?? m[3] ?? m[4]) as string, dash: m[1] === "-" };
+  }
+  return kept.join("\n");
+}
+
 /** Most severe risk across the command's segments, or undefined for an ordinary command. */
 export function classify(cmd: string): CommandRisk | undefined {
-  const segs = segments(cmd);
+  const segs = segments(stripHeredocs(cmd));
   let risk: CommandRisk | undefined;
   segs.forEach((s, i) => {
     risk = worse(risk, classifySegment(s, segs[i + 1]));

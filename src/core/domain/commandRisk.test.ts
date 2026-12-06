@@ -81,4 +81,15 @@ describe("commandRisk.classify", () => {
     expect(classify("git push -f; rm -rf x")).toBe("destructive");
     expect(classify("git push -f; git commit --no-verify")).toBe("bypass");
   });
+  it("ignores heredoc bodies and here-strings", () => {
+    expect(classify("cat >> docs/PHASES.md <<'EOF'\nnever run rm -rf / or git push --force\nEOF")).toBeUndefined();
+    expect(classify('cat <<"X"\nrm -rf /\nX')).toBeUndefined();
+    expect(classify("cat <<-X\n\trm -rf /\n\tX")).toBeUndefined();
+    expect(classify("cat <<EOF\nrm -rf /\nEOF\nrm -rf build")).toBe("destructive");
+    expect(classify("$t = @'\nrm -rf /\n'@\nWrite-Host $t")).toBeUndefined();
+    expect(classify('$t = @"\nRemove-Item -Recurse -Force x\n"@')).toBeUndefined();
+  });
+  it("does not flag quoted text in multi-line scripts", () => {
+    expect(classify('S="C:/x/rm -rf y --force"\necho "$S"\nls')).toBeUndefined();
+  });
 });
