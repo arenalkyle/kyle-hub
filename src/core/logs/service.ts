@@ -6,12 +6,14 @@ import { dataDir } from "../paths";
 import { BUILTIN_RULES, makeRedactor, redact } from "../redact";
 import { parseTranscriptLine, type ParseState } from "./parse";
 import { readSpoolSince } from "./spool";
-import { PRICES_VERSION } from "./prices";
+import { PARSE_VERSION, PRICES_VERSION } from "./prices";
 import { countSince as countIndexSince, mergeIndex, queryRuns, readIndex, spendByDay as spendIndexByDay, summarizeRun, writeIndexAtomic } from "./runIndex";
 import { DEFAULT_RETENTION, sweepProfile, type RetentionPolicy, type SweepResult } from "./retention";
 import { PROFILES, type AccessRecord, type DerivedRecord, type HookEvent, type HumanOpenEntry, type HumanOpenEvent, type IngestOptions, type IngestResult, type LogService, type PriceTable, type Profile, type RepoMapEntry, type RunIndexEntry, type RunMeta, type RunQuery, type SpendDay, type UsageEvent } from "./types";
 
 const STATE_VERSION = 1;
+/** Record types the transcript parser produces (hooks and run metadata come from elsewhere). */
+const TRANSCRIPT_TYPES: ReadonlySet<string> = new Set(["usage", "tool_call", "file_read", "file_write", "search", "error", "permission_denied", "interrupt", "user_correction"]);
 const HEAD_BYTES = 64 * 1024;
 
 interface TranscriptEntry {
@@ -37,6 +39,8 @@ interface State {
   lastIngest?: string;
   /** PRICES_VERSION the index costs were last computed with. */
   pricesVersion?: number;
+  /** PARSE_VERSION the transcript-derived records were last produced with. */
+  parseVersion?: number;
   transcripts: Record<string, TranscriptEntry>;
   hooks: Record<string, number>;
   sessions: Record<string, SessionEntry>;
@@ -255,6 +259,11 @@ export class FileLogService implements LogService {
       const state = await loadState(dir);
       const batch = new Batch();
       let changed = await this.mergeHooks(dir, state, batch, profile, result);
+      if (state.parseVersion !== PARSE_VERSION) {
+        this.resetParsed(dir, state, files.filter((f) => f.profile === profile).map((f) => f.file));
+        state.parseVersion = PARSE_VERSION;
+        changed = true;
+      }
       for (const f of files) {
         if (f.profile !== profile) continue;
         if (ingestOpts.sessionId && path.basename(f.file, ".jsonl") !== ingestOpts.sessionId) continue;
@@ -276,6 +285,31 @@ export class FileLogService implements LogService {
       }
     }
     return result;
+  }
+
+  /**
+   * Parser changed: drop the transcript-derived records of runs whose transcript still exists and rewind those
+   * transcripts, so the next pass re-parses them from the start. Hook and run_meta records stay; runs whose
+   * transcript is gone keep their old records.
+   */
+  private resetParsed(dir: string, state: State, files: readonly string[]): void {
+    for (const file of files) {
+      const sid = path.basename(file, ".jsonl");
+      const runId = state.sessions[sid]?.runId;
+      const runFile = runId ? path.join(dir, "runs", `${runId}.jsonl`) : undefined;
+      if (runFile && fs.existsSync(runFile)) {
+        const kept = fs.readFileSync(runFile, "utf8").split("\n").filter((l) => {
+          if (l.trim().length === 0) return false;
+          try {
+            return !TRANSCRIPT_TYPES.has((JSON.parse(l) as DerivedRecord).type);
+          } catch {
+            return true;
+          }
+        });
+        fs.writeFileSync(runFile, kept.length > 0 ? `${kept.join("\n")}\n` : "");
+      }
+      delete state.transcripts[file];
+    }
   }
 
   async annotateRun(runId: string, meta: RunMeta): Promise<void> {

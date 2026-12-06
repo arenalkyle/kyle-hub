@@ -52,6 +52,29 @@ describe("LogService ingest", () => {
     expect(text).toContain('"costUsd":0.0008775');
   });
 
+  it("re-parses retained transcripts once when the parse version is stale, without duplicating records", async () => {
+    fs.copyFileSync(FIXTURE, transcript());
+    const svc = service();
+    await svc.ingest({ profile: "home" });
+    const file = runsFile("data", `s-${SID}`);
+    const before = fs.readFileSync(file, "utf8");
+    // Simulate a run written by an older parser: no result sizes, and a stale state version.
+    fs.writeFileSync(file, before.replace(/,"resultTokens":\d+/g, "").replace(/,"turn":\d+/g, ""));
+    expect(fs.readFileSync(file, "utf8")).not.toContain("resultTokens");
+    const stateFile = path.join(root, "data", "home", "state.json");
+    const st = JSON.parse(fs.readFileSync(stateFile, "utf8")) as Record<string, unknown>;
+    st.parseVersion = 1;
+    fs.writeFileSync(stateFile, JSON.stringify(st));
+    await svc.ingest({ profile: "home" });
+    const after = fs.readFileSync(file, "utf8");
+    expect(after).toContain("resultTokens");
+    expect(after.split("\n").filter((l) => l.includes('"type":"usage"'))).toHaveLength(before.split("\n").filter((l) => l.includes('"type":"usage"')).length);
+    expect(after.split("\n").filter((l) => l.includes('"type":"run"'))).toHaveLength(1);
+    // Current version: a further ingest changes nothing.
+    await svc.ingest({ profile: "home" });
+    expect(fs.readFileSync(file, "utf8")).toBe(after);
+  });
+
   it("sessionId limits transcript ingest to that session", async () => {
     fs.copyFileSync(FIXTURE, path.join(projects, "other-session.jsonl"));
     expect((await service("only").ingest({ sessionId: "nope" })).runsUpdated).toBe(0);

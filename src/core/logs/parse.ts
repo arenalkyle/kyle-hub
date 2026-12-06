@@ -1,3 +1,4 @@
+import { classify, type CommandRisk } from "../domain/commandRisk";
 import { countHits, searchRoot, toVaultRelative } from "../domain/access";
 import { BUILTIN_RULES, redact } from "../redact";
 import { isShellTool, isWriteTool, normalizeCommand, normalizeSig, pathRel } from "./normalize";
@@ -15,8 +16,12 @@ export interface PendingCall {
   t: string;
   /** Grep/Glob inside the vault: vault-relative root and normalised pattern. */
   search?: { root: string; vault: string; pattern?: string };
-  /** Read inside the vault: its `file_read` record is emitted when the result pairs up, so it can carry the duration. */
-  read?: { pathRel: string; vault: string };
+  /** Read: its `file_read` record is emitted when the result pairs up, so it can carry duration and result size. */
+  read?: { pathRel: string; vault?: string; ranged: boolean };
+  /** Usage records seen in the run when the call was made (carried cost is derived from it, see carried.ts). */
+  turn: number;
+  /** Risk of the raw command line (flags are gone from `cmdNorm`). */
+  risk?: CommandRisk;
 }
 
 /** Per-transcript parser memory, persisted in state.json so ingest can resume mid-session. */
@@ -25,6 +30,8 @@ export interface ParseState {
   lastTool?: string;
   lastUsageMsgId?: string;
   model?: string;
+  /** Usage records emitted so far in this transcript (a tool call's `turn`). */
+  turns?: number;
 }
 
 export interface ParseCtx {
@@ -99,6 +106,7 @@ function onAssistant(o: Obj, t: string, ctx: ParseCtx): DerivedRecord[] {
   if (isObj(m.usage) && model && m.id !== ctx.state.lastUsageMsgId) {
     ctx.state.lastUsageMsgId = str(m.id);
     out.push(usageRecord(t, model, m.usage, ctx));
+    ctx.state.turns = (ctx.state.turns ?? 0) + 1;
   }
   const blocks = Array.isArray(m.content) ? m.content.filter(isObj) : [];
   if (!blocks.some((b) => b.type === "tool_use")) {
@@ -114,14 +122,12 @@ function onAssistant(o: Obj, t: string, ctx: ParseCtx): DerivedRecord[] {
     const search = SEARCH_TOOLS.has(tool) && vaultsOf(ctx).length > 0 ? searchInfo(input, ctx) : undefined;
     const file = str(input.file_path) ?? str(input.notebook_path);
     const rel = file ? pathRel(file, ctx.cwd) : undefined;
-    const readVault = id && rel && tool === "Read" && file ? vaultsOf(ctx).find((v) => toVaultRelative(v, file, ctx.cwd) !== undefined) : undefined;
-    const vaultRead = readVault !== undefined && rel ? { pathRel: rel, vault: readVault } : undefined;
-    if (id) ctx.state.pending[id] = { tool, t, ...(cmdNorm !== undefined ? { cmdNorm } : {}), ...(search ? { search } : {}), ...(vaultRead ? { read: vaultRead } : {}) };
+    const readVault = rel && tool === "Read" && file ? vaultsOf(ctx).find((v) => toVaultRelative(v, file, ctx.cwd) !== undefined) : undefined;
+    const read = rel && tool === "Read" ? { pathRel: rel, ...(readVault !== undefined ? { vault: readVault } : {}), ranged: input.offset !== undefined || input.limit !== undefined } : undefined;
+    const risk = cmdNorm !== undefined ? classify(str(input.command) ?? "") : undefined;
+    if (id) ctx.state.pending[id] = { tool, t, turn: ctx.state.turns ?? 0, ...(cmdNorm !== undefined ? { cmdNorm } : {}), ...(search ? { search } : {}), ...(read ? { read } : {}), ...(risk ? { risk } : {}) };
     ctx.state.lastTool = tool;
-    if (rel && tool === "Read") {
-      if (!vaultRead) out.push({ type: "file_read", t, pathRel: rel });
-    }
-    else if (rel && isWriteTool(tool)) out.push({ type: "file_write", t, pathRel: rel });
+    if (rel && !read && isWriteTool(tool)) out.push({ type: "file_write", t, pathRel: rel });
   }
   return out;
 }
@@ -140,12 +146,18 @@ function onUser(o: Obj, t: string, ctx: ParseCtx): DerivedRecord[] {
     delete ctx.state.pending[id];
     const ok = r.is_error !== true;
     const text = textOf(r.content);
-    const rec: DerivedRecord = { type: "tool_call", t, tool: p.tool, ok };
+    // Only the size survives; the result text is dropped with this scope.
+    const resultTokens = Math.ceil(text.length / 4);
+    const turn = p.turn ?? 0;
+    const rec: DerivedRecord = { type: "tool_call", t, tool: p.tool, ok, resultTokens, turn };
     if (p.cmdNorm !== undefined) rec.cmdNorm = p.cmdNorm;
+    if (p.risk) rec.risk = p.risk;
     const dur = Date.parse(t) - Date.parse(p.t);
     if (Number.isFinite(dur) && dur >= 0) rec.durationMs = dur;
+    const denied = PERMISSION_DENIED.exec(text);
+    if (denied) rec.blocked = true;
+    if (p.read) out.push({ type: "file_read", t: p.t, pathRel: p.read.pathRel, ...(p.read.vault !== undefined ? { vault: p.read.vault } : {}), ...(rec.durationMs !== undefined ? { durationMs: rec.durationMs } : {}), resultTokens, turn, ...(p.read.ranged ? { ranged: true } : {}) });
     out.push(rec);
-    if (p.read) out.push({ type: "file_read", t: p.t, pathRel: p.read.pathRel, vault: p.read.vault, ...(rec.durationMs !== undefined ? { durationMs: rec.durationMs } : {}) });
     if (p.search && ok) {
       // Only the count survives; the result text is dropped with this scope.
       const hits = resultHits(r.content);
@@ -156,7 +168,6 @@ function onUser(o: Obj, t: string, ctx: ParseCtx): DerivedRecord[] {
       out.push(s);
     }
     if (!ok) out.push({ type: "error", t, tool: p.tool, sigText: normalizeSig(text), ...(p.cmdNorm !== undefined ? { cmdNorm: p.cmdNorm } : {}) });
-    const denied = PERMISSION_DENIED.exec(text);
     if (denied) out.push({ type: "permission_denied", t, tool: p.tool, pattern: p.cmdNorm ?? p.tool });
     if (INTERRUPT.test(text)) {
       out.push({ type: "interrupt", t, afterTool: p.tool });

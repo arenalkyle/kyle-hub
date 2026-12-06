@@ -109,13 +109,31 @@ describe("transcript search records (LOCK-65)", () => {
   it("times a vault Read on its file_read record, with no content", () => {
     const recs = run([call("Read", { file_path: "C:\\Vault\\proj\\n.md" }), result("SECRET BODY")]);
     const reads = recs.filter((r) => r.type === "file_read");
-    expect(reads).toEqual([{ type: "file_read", t: "2026-11-22T10:00:00.000Z", pathRel: "n.md", vault: VAULT, durationMs: 2000 }]);
+    expect(reads).toEqual([{ type: "file_read", t: "2026-11-22T10:00:00.000Z", pathRel: "n.md", vault: VAULT, durationMs: 2000, resultTokens: 3, turn: 0 }]);
     expect(JSON.stringify(recs)).not.toContain("SECRET");
   });
 
-  it("keeps a Read outside the vault untimed and emitted at once", () => {
-    const recs = run([call("Read", { file_path: "D:\\other\\a.ts" })]);
-    expect(recs.filter((r) => r.type === "file_read")).toEqual([{ type: "file_read", t: "2026-11-22T10:00:00.000Z", pathRel: "<external>/a.ts" }]);
+  it("emits non-vault Reads at result time with size, flags ranged reads", () => {
+    const body = "x".repeat(401);
+    const recs = run([call("Read", { file_path: "D:/other/a.ts" }), result(body), call("Read", { file_path: "D:/other/b.ts", offset: 5, limit: 10 }, "tu2"), result("ab", "tu2")]);
+    expect(recs.filter((r) => r.type === "file_read")).toEqual([
+      { type: "file_read", t: "2026-11-22T10:00:00.000Z", pathRel: "<external>/a.ts", durationMs: 2000, resultTokens: 101, turn: 0 },
+      { type: "file_read", t: "2026-11-22T10:00:00.000Z", pathRel: "<external>/b.ts", durationMs: 2000, resultTokens: 1, turn: 0, ranged: true },
+    ]);
+  });
+
+  it("stores resultTokens and the turn index on tool_call", () => {
+    const usageLine = { type: "assistant", timestamp: "2026-11-22T09:59:00.000Z", message: { id: "u1", model: "claude-test-1", content: [{ type: "text", text: "a" }], usage: { input_tokens: 1, output_tokens: 1 } } };
+    const recs = run([usageLine, call("Bash", { command: "ls" }), result("12345678")]);
+    expect(recs.find((r) => r.type === "tool_call")).toMatchObject({ resultTokens: 2, turn: 1 });
+  });
+
+  it("stores risk from the raw command and blocked on denied calls", () => {
+    const recs = run([call("Bash", { command: "rm -rf build" }), result("Permission to use Bash has been denied.", "tu1", true), call("Bash", { command: "git status" }, "tu2"), result("ok", "tu2")]);
+    const calls = recs.filter((r) => r.type === "tool_call");
+    expect(calls[0]).toMatchObject({ risk: "destructive", blocked: true, cmdNorm: "rm build" });
+    expect(calls[1]).not.toHaveProperty("risk");
+    expect(calls[1]).not.toHaveProperty("blocked");
   });
 
   it("scopes searches to whichever configured vault holds them", () => {

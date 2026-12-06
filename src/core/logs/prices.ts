@@ -56,3 +56,6 @@ export function costOf(price: ModelPrice, t: { inputTokens: number; outputTokens
   const cost = t.inputTokens * price.input + t.outputTokens * price.output + t.cacheRead * price.cacheRead + t.cacheWrite * price.cacheWrite;
   return Math.round(cost * 100) / 1e8;
 }
+
+/** Bump when the transcript parser's output changes (new record fields), so retained transcripts are re-parsed once. */
+export const PARSE_VERSION = 2;

@@ -155,6 +155,39 @@ export interface DerivedRecord {
   [key: string]: unknown;
 }
 
+/** Carried cost of a tool result, derived at read time by `withCarried` (never stored). */
+export interface CarriedFields {
+  carriedTokens?: number;
+  carriedUsd?: number;
+}
+
+/** A finished tool call. `resultTokens` is chars/4 of the result text (the text is not kept). */
+export interface ToolCallRecord extends DerivedRecord, CarriedFields {
+  type: "tool_call";
+  tool: string;
+  ok: boolean;
+  cmdNorm?: string;
+  durationMs?: number;
+  /** Usage records seen in the run when the call was made; later turns carry its result. */
+  turn?: number;
+  resultTokens?: number;
+  /** Risk of the raw command line (Bash/PowerShell only). */
+  risk?: "destructive" | "force" | "bypass";
+  /** The result matched a permission-denied message. */
+  blocked?: true;
+}
+
+/** A Read, in or out of a vault. `ranged` is set when the Read had offset/limit; whole-file reads lack it. */
+export interface FileReadRecord extends DerivedRecord, CarriedFields {
+  type: "file_read";
+  pathRel: string;
+  vault?: string;
+  durationMs?: number;
+  turn?: number;
+  resultTokens?: number;
+  ranged?: true;
+}
+
 /** Transcript Grep/Glob call inside the vault (LOCK-65). `hits` is omitted when unknown (never 0 by default). */
 export interface SearchRecord extends DerivedRecord {
   type: "search";

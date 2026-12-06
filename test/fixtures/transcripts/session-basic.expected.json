@@ -16,6 +16,8 @@
       "t": "2026-01-01T10:00:03.000Z",
       "tool": "Bash",
       "ok": true,
+      "resultTokens": 6,
+      "turn": 1,
       "cmdNorm": "git commit <str>",
       "durationMs": 2000
     },
@@ -32,14 +34,20 @@
     {
       "type": "file_read",
       "t": "2026-01-01T10:00:04.000Z",
-      "pathRel": "src/a.ts"
+      "pathRel": "src/a.ts",
+      "durationMs": 1000,
+      "resultTokens": 13,
+      "turn": 2
     },
     {
       "type": "tool_call",
       "t": "2026-01-01T10:00:05.000Z",
       "tool": "Read",
       "ok": false,
-      "durationMs": 1000
+      "resultTokens": 13,
+      "turn": 2,
+      "durationMs": 1000,
+      "blocked": true
     },
     {
       "type": "error",
@@ -68,6 +76,8 @@
       "t": "2026-01-01T10:00:08.000Z",
       "tool": "Bash",
       "ok": false,
+      "resultTokens": 19,
+      "turn": 3,
       "cmdNorm": "npm run build",
       "durationMs": 2000
     },
@@ -104,6 +114,8 @@
       "t": "2026-01-01T10:00:14.000Z",
       "tool": "Write",
       "ok": true,
+      "resultTokens": 3,
+      "turn": 4,
       "durationMs": 1000
     },
     {
